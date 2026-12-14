@@ -8,7 +8,7 @@ const URL = pathToFileURL(resolve('index.html')).href;
 const KEY = 'klondike-swirl-v1';
 let browser;
 
-before(async () => { browser = await chromium.launch(); });
+before(async () => { browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH }); });
 after(async () => { await browser.close(); });
 
 async function open(prefs) {

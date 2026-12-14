@@ -1,7 +1,7 @@
 // Regenerates the README screenshots and GIFs in docs/. Needs ffmpeg on PATH.
 import { chromium } from 'playwright';
 import { execFileSync } from 'node:child_process';
-import { mkdtemp, readdir, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -24,23 +24,21 @@ function midGame() {
   [...f.flat(), ...waste].forEach(c => (up[c] = true));
   return { t, f, s: rest, w: waste, wf: 3, up, sc: f.flat(), draw: 3, score: 185, moves: 42, time: 194, won: false };
 }
-const browser = await chromium.launch();
+const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
 const tmp = await mkdtemp(join(tmpdir(), 'bolitaire-media-'));
 
-async function page({ state, scale = 2, video = false }) {
+async function page({ state, scale = 2 }) {
   const ctx = await browser.newContext({
-    viewport: VIEW, deviceScaleFactor: video ? 1 : scale, hasTouch: false,
-    ...(video ? { recordVideo: { dir: tmp, size: VIEW } } : {}),
+    viewport: VIEW, deviceScaleFactor: scale,
   });
   const p = await ctx.newPage();
-  const t0 = Date.now();
   await p.goto(URL);
   if (state) {
     await p.evaluate(([k, S]) => localStorage.setItem(k, JSON.stringify({ S, prefs: { music: true, draw: S.draw } })), [KEY, state]);
     await p.reload();
   }
   await p.waitForTimeout(1200); // fonts
-  return { ctx, p, t0 };
+  return { ctx, p };
 }
 const box = async (p, sel) => { const b = await p.locator(sel).boundingBox(); return { x: b.x + b.width / 2, y: b.y + Math.min(24, b.height / 2) }; };
 async function drag(p, from, to) {
@@ -48,16 +46,29 @@ async function drag(p, from, to) {
   for (let k = 1; k <= 18; k++) { await p.mouse.move(from.x + (to.x - from.x) * k / 18, from.y + (to.y - from.y) * k / 18); await p.waitForTimeout(16); }
   await p.mouse.up();
 }
-async function gif(ctx, p, name, start) {
-  const dur = (Date.now() - start) / 1000;
-  await ctx.close();
-  const webm = join(tmp, (await readdir(tmp)).find(f => f.endsWith('.webm')));
-  const ss = ((start - p._t0) / 1000).toFixed(2);
-  execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-ss', ss, '-t', dur.toFixed(2), '-i', webm,
-    '-vf', 'fps=12,scale=480:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=48:stats_mode=diff[p];[b][p]paletteuse=dither=none:diff_mode=rectangle',
-    `docs/${name}`]);
-  await rm(webm);
-  console.log(`docs/${name}`);
+// Records sharp frames with back-to-back screenshots while `act` runs,
+// then encodes docs/<name>.mp4 and a full-colour docs/<name>.gif.
+async function record(p, name, act) {
+  const frames = []; let on = true;
+  const loop = (async () => { while (on) frames.push({ t: Date.now(), buf: await p.screenshot() }); })();
+  await act(); on = false; await loop;
+  const dir = join(tmp, name); await mkdir(dir);
+  let list = '';
+  for (let i = 0; i < frames.length; i++) {
+    const f = join(dir, `${String(i).padStart(4, '0')}.png`);
+    await writeFile(f, frames[i].buf);
+    const d = ((frames[i + 1]?.t ?? frames[i].t + 100) - frames[i].t) / 1000;
+    list += `file '${f}'\nduration ${d.toFixed(3)}\n`;
+  }
+  list += `file '${join(dir, `${String(frames.length - 1).padStart(4, '0')}.png`)}'\n`;
+  await writeFile(join(dir, 'list.txt'), list);
+  const ff = args => execFileSync('ffmpeg', ['-y', '-loglevel', 'error', ...args]);
+  ff(['-f', 'concat', '-safe', '0', '-i', join(dir, 'list.txt'), '-vf', 'fps=30,format=yuv420p',
+    '-c:v', 'libx264', '-crf', '20', '-preset', 'slow', '-movflags', '+faststart', `docs/${name}.mp4`]);
+  ff(['-i', `docs/${name}.mp4`, '-vf',
+    'fps=12,scale=640:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=128:stats_mode=diff[p];[b][p]paletteuse=dither=none:diff_mode=rectangle',
+    `docs/${name}.gif`]);
+  console.log(`docs/${name}.mp4 docs/${name}.gif (${frames.length} frames)`);
 }
 
 // Screenshots
@@ -73,17 +84,18 @@ async function gif(ctx, p, name, start) {
   await ctx.close();
 }
 
-// Gameplay GIF: stack drag, two foundation plays building a streak, a draw.
+// Gameplay clip: stack drag, two foundation plays building a streak, a draw.
 {
-  const { ctx, p, t0 } = await page({ state: midGame(), video: true }); p._t0 = t0;
+  const { ctx, p } = await page({ state: midGame(), scale: 1 });
   await p.click('#playBtn'); await p.waitForTimeout(500);
-  const start = Date.now();
-  await p.waitForTimeout(400);
-  await drag(p, await box(p, '.card[data-c="36"]'), await box(p, '.card[data-c="11"]')); await p.waitForTimeout(700);
-  await drag(p, await box(p, '.card[data-c="15"]'), await box(p, '.slot >> nth=3')); await p.waitForTimeout(600);
-  await drag(p, await box(p, '.card[data-c="16"]'), await box(p, '.slot >> nth=3')); await p.waitForTimeout(900);
-  const s = await box(p, '.slot >> nth=0'); await p.mouse.click(s.x, s.y); await p.waitForTimeout(1200);
-  await gif(ctx, p, 'gameplay.gif', start);
+  await record(p, 'gameplay', async () => {
+    await p.waitForTimeout(400);
+    await drag(p, await box(p, '.card[data-c="36"]'), await box(p, '.card[data-c="11"]')); await p.waitForTimeout(700);
+    await drag(p, await box(p, '.card[data-c="15"]'), await box(p, '.slot >> nth=3')); await p.waitForTimeout(600);
+    await drag(p, await box(p, '.card[data-c="16"]'), await box(p, '.slot >> nth=3')); await p.waitForTimeout(900);
+    const s = await box(p, '.slot >> nth=0'); await p.mouse.click(s.x, s.y); await p.waitForTimeout(1200);
+  });
+  await ctx.close();
 }
 
 await browser.close();
