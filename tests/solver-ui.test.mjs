@@ -98,7 +98,8 @@ test('Retry keeps Draw 1 for a Draw 1 deal, and New game deals something else', 
   await p.waitForTimeout(400);
   S = await stored(p);
   assert.notDeepEqual(S.deck, deadDeck(), 'a new shuffle');
-  assert.equal(S.verdict, undefined, 'no answer carried over to a different deal');
+  // the new deal gets its own check (which may already have finished), not the old answer
+  assert.equal(await p.evaluate(() => window.__bolitaire.job.k), `${S.draw}:${S.deck.join(',')}`);
   assert.equal(S.s.length, 24);
   await ctx.close();
 });

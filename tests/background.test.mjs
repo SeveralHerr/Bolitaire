@@ -20,6 +20,9 @@ after(async () => { await browser.close(); });
 // Records every background draw, every animation frame and the largest value passed to the shader.
 // window.__off moves the frame clock ahead, as if the page had been open that much longer.
 function hook() {
+  // Skip the could-this-deal-be-won check, which otherwise runs on another thread for up to
+  // 12 s after each deal and competes with the software-rendered background on CI's two cores.
+  window.BOLITAIRE_SOLVE_MS = 1;
   window.__bg = { draws: [], frames: [], gl: null, maxU: 0 };
   window.__off = 0;
   const raf = window.requestAnimationFrame.bind(window);
