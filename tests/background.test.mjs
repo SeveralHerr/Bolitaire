@@ -164,8 +164,8 @@ test('the streak bar shrinks without layout and resets when the streak runs out'
   await page.waitForTimeout(200);
   const live = await peek(page, `{mult, tf: document.getElementById('multBar').style.transform}`);
   assert.equal(live.mult, 4);
-  const k = Number(live.tf.match(/scaleX\(([\d.]+)\)/)[1]);
-  assert.ok(k > .3 && k < .55, `bar at ${k}`);
+  const k = Number(live.tf.match(/scaleX\(([\d.]+)\)/)?.[1]);
+  assert.ok(k > .3 && k < .55, `bar at ${k}: ${JSON.stringify(await peek(page, `{tf: multBar.style.transform, multOn, mult, lastF, now: performance.now()}`))}`);
   await run(page, `lastF=performance.now()-6000`);
   await page.waitForTimeout(200);
   const done = await peek(page, `{mult, txt: document.getElementById('mult').textContent, tf: document.getElementById('multBar').style.transform}`);
