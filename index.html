@@ -79,6 +79,21 @@ h1 span{display:inline-block;animation:wave 2.4s ease-in-out infinite;text-shado
 .hint{font-size:17px;color:#9fb0ae;margin:14px 0 0}
 .verdict{font-size:24px;line-height:1.05;color:#ffd36b;margin:4px 0 6px}
 .verdict[hidden],.hint[hidden]{display:none}
+/* Phone held sideways: the score boxes and buttons move into columns beside the board, so the
+   cards get the full height. Only wide, short screens; portrait, 4:3 and desktop keep the rows. */
+@media (min-aspect-ratio:5/3) and (max-height:540px){
+  #app{max-width:1100px;display:grid;grid-template-columns:var(--side) minmax(0,1fr) var(--side);column-gap:4px;--side:clamp(80px,11vw,120px)}
+  header{flex-direction:column;padding:8px 0 12px 8px}
+  header .box{display:flex;flex-direction:column;justify-content:center;padding:2px 4px 4px}
+  #board{margin:6px 0 4px}
+  footer{flex-direction:column;gap:9px;padding:8px 8px 13px 0}
+  footer button{padding:0 4px;line-height:1}
+  .ov{padding:8px}
+  .panel{max-height:100%;overflow:auto;padding:14px 16px 14px;width:min(480px,100%)}
+  .panel h1{font-size:min(74px,16vh)}
+  .sub{margin-bottom:10px}
+  .hint{margin-top:10px}
+}
 @media (prefers-reduced-motion:reduce){.card.up .in,h1 span{animation:none}.card{transition-duration:.12s}}
 </style>
 </head>
@@ -203,13 +218,15 @@ function load(){try{const d=JSON.parse(localStorage.getItem(KEY));if(d&&d.S&&d.S
 const snap=()=>JSON.stringify({t:S.t,f:S.f,s:S.s,w:S.w,up:S.up,score:S.score,moves:S.moves,wf:S.wf,sc:S.sc});
 
 /* ---------- layout ---------- */
+// Same test as the CSS that moves the score boxes and buttons beside the board.
+const SIDE=matchMedia('(min-aspect-ratio:5/3) and (max-height:540px)');
 function geo(){
   const W=board.clientWidth,H=board.clientHeight,pad=4;
   const gap=Math.max(4,W*.014);
   let cw=(W-pad*2-gap*6)/7;
   cw=Math.min(cw,(H-pad*2)/4.6,110);
   const ch=cw*1.4,x0=(W-(cw*7+gap*6))/2;
-  G={W,H,cw,ch,gap,x0,top:pad,tab:pad+ch+gap*2.4,col:i=>x0+i*(cw+gap)};
+  G={W,H,cw,ch,gap,x0,side:SIDE.matches,top:pad,tab:pad+ch+gap*2.4,col:i=>x0+i*(cw+gap)};
   board.style.setProperty('--cw',cw+'px');board.style.setProperty('--ch',ch+'px');
   const sp=(e,x,y)=>e.style.transform=`translate(${x}px,${y}px)`;
   sp(slots.s,G.col(0),G.top);sp(slots.w,G.col(1),G.top);slots.w.style.visibility='hidden';
@@ -223,6 +240,8 @@ function colOffsets(i){
   const avail=G.H-G.tab-G.ch-6;
   const need=down*dd+Math.max(0,nUp-1)*du;
   if(need>avail&&nUp>1){du=Math.max(G.ch*.13,(avail-down*dd)/(nUp-1));if(down*dd+(nUp-1)*du>avail)dd=Math.max(G.ch*.05,(avail-(nUp-1)*du)/Math.max(1,down))}
+  // Sideways the board is short, so a long run squeezes further rather than running off the screen.
+  if(G.side&&nUp>1&&down*dd+(nUp-1)*du>avail)du=Math.max(G.ch*.06,(avail-down*dd)/(nUp-1));
   return{dd,du};
 }
 function positions(){
