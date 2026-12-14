@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <title>Bolitaire</title>
-<meta name="claude:search" content="Bolitaire, a Klondike solitaire card game for phones and desktops. Drag cards to build foundations from ace to king, with undo, draw one or draw three, scoring with a streak multiplier and auto-complete. It has a retro pixel-art casino look with a swirling red and blue paint background, CRT scanlines, chunky cards and a synth soundtrack.">
+<meta name="claude:search" content="Bolitaire, a Klondike solitaire card game for phones and desktops. Drag cards to build foundations from ace to king, with undo, draw one or draw three, scoring with a streak multiplier, auto-complete and a warning when no moves are left. It has a retro pixel-art casino look with a swirling red and blue paint background, CRT scanlines, chunky cards and a synth soundtrack.">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -129,6 +129,16 @@ h1 span{display:inline-block;animation:wave 2.4s ease-in-out infinite;text-shado
     <div class="row">
       <button id="noBtn" style="--c:#4b5d62">Keep playing</button>
       <button id="yesBtn" style="--c:var(--orange)">New game</button>
+    </div>
+  </div>
+</div>
+<div class="ov" id="stuckOv" hidden>
+  <div class="panel">
+    <p class="sub" style="font-size:34px;color:#fff;margin:4px 0 6px">No moves left</p>
+    <p class="hint" style="margin:0 0 8px">Nothing you can do will move another card forward in this game.</p>
+    <div class="row">
+      <button id="stuckUndo" style="--c:var(--blue)">Undo</button>
+      <button id="stuckNew" style="--c:var(--orange)">New game</button>
     </div>
   </div>
 </div>
@@ -280,10 +290,62 @@ function drawStock(){
   else{S.s=S.w.reverse();S.w=[];S.wf=0;S.s.forEach(c=>S.up[c]=false);sfx.shuffle()}
   S.moves++;render();after();
 }
-function after(){save();checkWin();maybeAuto()}
+function after(){save();checkWin();maybeAuto();checkStuck()}
+
+/* ---------- no moves left ----------
+   Searches every position the player can still reach (drawing and recycling the deck,
+   moving runs between columns, taking cards back off foundations) for a move that makes
+   progress: a card onto a foundation, a face-down card turned over, or a deck card played.
+   Shuffling cards between columns alone is not progress. Gives up as "can progress" if the
+   search gets too big, so it never calls a game stuck by mistake. */
+function canProgress(st,limit=30000){
+  const tab0=new Set(st.t.flat());
+  const fit=(f,c)=>!f.length?rank(c)===1:suit(f[f.length-1])===suit(c)&&rank(c)===rank(f[f.length-1])+1;
+  const onto=(t,c,up)=>!t.length?rank(c)===13:up[t[t.length-1]]&&isRed(t[t.length-1])!==isRed(c)&&rank(c)===rank(t[t.length-1])-1;
+  const key=x=>x.t.map(c=>c.map(k=>x.up[k]?k:'d'+k).join(',')).join('|')+'/'+x.f.map(f=>f.join(',')).join('|')+'/'+x.s.join(',')+'/'+x.w.join(',');
+  const copy=x=>({t:x.t.map(c=>c.slice()),f:x.f.map(f=>f.slice()),s:x.s.slice(),w:x.w.slice(),up:x.up.slice()});
+  const draw=st.draw===3?3:1;
+  const start=copy(st),seen=new Set([key(start)]),todo=[start];
+  let n=0;
+  while(todo.length){
+    if(++n>limit)return true;
+    const x=todo.pop(),next=[];
+    // deck card: playing it anywhere is progress
+    if(x.w.length){const c=x.w[x.w.length-1];
+      if(x.f.some(f=>fit(f,c))||x.t.some(t=>onto(t,c,x.up)))return true}
+    // tableau top to foundation: progress unless it just came down from a foundation
+    for(let i=0;i<7;i++){const t=x.t[i];if(!t.length)continue;const c=t[t.length-1];
+      if(x.up[c]&&tab0.has(c)&&x.f.some(f=>fit(f,c)))return true}
+    // runs between columns
+    for(let i=0;i<7;i++){const t=x.t[i];
+      for(let k=0;k<t.length;k++){const c=t[k];if(!x.up[c])continue;
+        for(let j=0;j<7;j++){if(j===i||!onto(x.t[j],c,x.up))continue;
+          if(!x.t[j].length&&k===0)continue;               // king already at the bottom
+          if(k>0&&!x.up[t[k-1]])return true;                // turns a card over
+          const y=copy(x);y.t[j].push(...y.t[i].splice(k));next.push(y)}}}
+    // foundation back down onto a column
+    for(let i=0;i<4;i++){const f=x.f[i];if(!f.length)continue;const c=f[f.length-1];
+      for(let j=0;j<7;j++)if(onto(x.t[j],c,x.up)){const y=copy(x);y.t[j].push(y.f[i].pop());next.push(y)}}
+    // draw from the deck, or turn the waste back over
+    if(x.s.length||x.w.length){const y=copy(x);
+      if(y.s.length){for(let k=0;k<draw&&y.s.length;k++){const c=y.s.pop();y.up[c]=true;y.w.push(c)}}
+      else{y.s=y.w.reverse();y.w=[];y.s.forEach(c=>y.up[c]=false)}
+      next.push(y)}
+    for(const y of next){const k=key(y);if(!seen.has(k)){seen.add(k);todo.push(y)}}
+  }
+  return false;
+}
+let stuckDismissed=false;
+function checkStuck(){
+  if(!S||S.won||autoing||stuckDismissed||!$('title').hidden||!$('askOv').hidden)return;
+  if(canProgress(S))return;
+  $('stuckUndo').hidden=!hist.length;$('stuckOv').hidden=false;sfx.bad();
+}
+function closeStuck(){$('stuckOv').hidden=true}
+window.__bolitaire={canProgress};
 function undo(){
   if(!hist.length||busy)return;
-  const d=JSON.parse(hist.pop());Object.assign(S,d);mult=1;sfx.draw();render();save();
+  const d=JSON.parse(hist.pop());Object.assign(S,d);mult=1;stuckDismissed=false;closeStuck();sfx.draw();render();save();
 }
 function maybeAuto(){
   if(autoing||S.won||S.s.length||S.w.length)return;
@@ -321,7 +383,7 @@ function cascade(){
   requestAnimationFrame(tick);
 }
 function newGame(){
-  busy=false;autoing=false;hist=[];mult=1;
+  busy=false;autoing=false;hist=[];mult=1;stuckDismissed=false;closeStuck();
   S=freshState(prefs.draw);save();$('winOv').hidden=true;$('askOv').hidden=true;
   // start all cards at the deck, then deal out
   els.forEach(e=>{e.classList.add('drag');e.classList.remove('up');e.style.transform=`translate(${G.col(0)}px,${G.top}px)`;e._x=e._y=null});
@@ -374,6 +436,9 @@ function endDrag(e){
 board.addEventListener('pointerup',endDrag);
 board.addEventListener('pointercancel',e=>{if(drag&&e.pointerId===drag.id){drag.cards.forEach(c=>els[c].classList.remove('drag'));drag=null;render()}});
 
+$('stuckUndo').onclick=()=>undo();
+$('stuckNew').onclick=()=>newGame();
+$('stuckOv').addEventListener('pointerdown',e=>{if(e.target.id==='stuckOv'){stuckDismissed=true;closeStuck()}});
 let askFn=null;
 const inPlay=()=>S&&S.moves>0&&!S.won&&!busy;
 function ask(title,yes,fn){$('askT').textContent=title;$('yesBtn').textContent=yes;askFn=fn;$('askOv').hidden=false;$('noBtn').focus()}
@@ -381,7 +446,7 @@ $('newBtn').onclick=()=>{initAudio();if(inPlay())ask('Start a new game?','New ga
 $('yesBtn').onclick=()=>{$('askOv').hidden=true;(askFn||newGame)()};
 $('noBtn').onclick=()=>{$('askOv').hidden=true;sfx.draw()};
 $('askOv').addEventListener('pointerdown',e=>{if(e.target.id==='askOv')$('askOv').hidden=true});
-addEventListener('keydown',e=>{if(e.key==='Escape')$('askOv').hidden=true});
+addEventListener('keydown',e=>{if(e.key==='Escape'){$('askOv').hidden=true;if(!$('stuckOv').hidden){stuckDismissed=true;closeStuck()}}});
 $('undoBtn').onclick=()=>{initAudio();undo()};
 $('drawBtn').onclick=()=>{
   initAudio();if(busy)return;const n=S.draw===1?3:1;
@@ -394,7 +459,7 @@ function pickDraw(n){prefs.draw=n;$('d1').style.setProperty('--c',n===1?'var(--g
 $('d1').onclick=()=>{initAudio();sfx.draw();pickDraw(1)};
 $('d3').onclick=()=>{initAudio();sfx.draw();pickDraw(3)};
 $('playBtn').onclick=()=>{
-  initAudio();sfx.chime(3);$('title').hidden=true;
+  initAudio();sfx.chime(3);$('title').hidden=true;setTimeout(checkStuck,400);
   if(!resumed||S.won||S.draw!==prefs.draw)newGame();else render();resumed=true;
 };
 addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key==='z'){e.preventDefault();undo()}});
