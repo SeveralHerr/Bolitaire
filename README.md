@@ -4,13 +4,15 @@
 
 Klondike solitaire with a pixel-art, CRT-style look and a synth soundtrack. The whole game is one HTML file.
 
+**[Play Bolitaire in your browser](https://severalherr.github.io/Bolitaire/)**
+
 <p>
   <a href="docs/gameplay.mp4"><img src="docs/gameplay.gif" width="848" alt="Dragging cards and building a streak"></a>
 </p>
 
 ## Play
 
-Play at **https://severalherr.github.io/Bolitaire/**.
+Play at **[severalherr.github.io/Bolitaire](https://severalherr.github.io/Bolitaire/)**.
 
 To install it as an app, open that link and:
 
