@@ -616,8 +616,12 @@ function play(step,t){
     cv.width=w;cv.height=h;gl.viewport(0,0,w,h);gl.uniform2f(ur,w,h);draw(performance.now())};
   cv.width=cv.height=0;size();cv.classList.add('gl');addEventListener('resize',size);
   // Every display frame on 60 and 90 Hz screens, every other one on 120 Hz, so the spacing stays even.
+  // If frames start arriving late, draw every 2nd or 3rd one (never fewer than before) until they catch up.
+  let gap=10,prev=0,sum=0,n=0;
   const frame=now=>{
-    if(now-last>=10&&!document.hidden)draw(now);
+    const g=now-prev;prev=now;if(g>0&&g<200){sum+=g;n++}
+    if(n===30){const avg=sum/n;gap=avg>24?Math.min(gap*2,40):avg<21?Math.max(gap/2,10):gap;sum=n=0}
+    if(now-last>=gap&&!document.hidden)draw(now);
     requestAnimationFrame(frame);
   };
   if(!reduce)requestAnimationFrame(frame);

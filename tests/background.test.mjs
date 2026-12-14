@@ -40,6 +40,10 @@ async function open(device, { reduced = false } = {}) {
   return { ctx, page, errors };
 }
 
+// Runs code as a page script, so it sees the game's own variables.
+const run = (page, code) => page.addScriptTag({ content: code });
+const peek = async (page, expr) => { await run(page, `window.__peek=(${expr})`); return page.evaluate(() => window.__peek); };
+
 const gaps = ts => ts.slice(1).map((t, i) => t - ts[i]);
 const pct = (xs, p) => { const s = [...xs].sort((a, b) => a - b); return s[Math.min(s.length - 1, Math.floor(p * s.length))] ?? 0; };
 const r1 = x => Math.round(x * 10) / 10;
@@ -95,7 +99,7 @@ for (const device of ['iPhone 13', 'Galaxy Tab S9 landscape']) {
     const stats = await measure(page);
     console.log(`[bg] ${device} idle`, JSON.stringify(stats));
     // A streak keeps the multiplier bar shrinking every frame.
-    await page.evaluate(() => { mult = 5; lastF = performance.now(); if (typeof kickMult === 'function') kickMult(); });
+    await run(page, `mult=5;lastF=performance.now();if(typeof kickMult==='function')kickMult()`);
     console.log(`[bg] ${device} streak`, JSON.stringify(await measure(page)));
     // Without the background on screen, to see what the rest of the page costs.
     await page.evaluate(() => { document.getElementById('bg').style.visibility = 'hidden'; });
@@ -103,12 +107,36 @@ for (const device of ['iPhone 13', 'Galaxy Tab S9 landscape']) {
     await page.evaluate(() => { document.getElementById('bg').style.visibility = ''; });
     console.log(`[bg] ${device} look`, await lookPrint(page));
     assert.ok(stats.bgUpdatesPerSec > 5, 'background is animating');
-    // It redraws on (nearly) every display frame, not every third one.
-    assert.ok(stats.bgPerFrame >= .7, `background drew on ${stats.bgPerFrame} of frames`);
     assert.deepEqual(errors, []);
     await ctx.close();
   });
 }
+
+test('the background redraws on every frame and backs off when frames run late', async t => {
+  const { ctx, page, errors } = await open('iPhone 13');
+  if (!await page.evaluate(() => window.__bg.gl)) { await ctx.close(); return t.skip('no WebGL in this browser'); }
+  const ratio = async ms => {
+    const [d0, f0] = await page.evaluate(() => [window.__bg.draws.length, window.__bg.frames.length]);
+    await page.waitForTimeout(ms);
+    const [d1, f1] = await page.evaluate(() => [window.__bg.draws.length, window.__bg.frames.length]);
+    return (d1 - d0) / Math.max(1, f1 - f0);
+  };
+  const smooth = await ratio(1500);
+  assert.ok(smooth >= .7, `drew on ${smooth} of frames, not nearly all`);
+  // Make every frame take about 35 ms, like a device that cannot keep up.
+  await run(page, `window.__slow=true;(function s(){if(!window.__slow)return;const e=performance.now()+25;while(performance.now()<e);requestAnimationFrame(s)})()`);
+  await page.waitForTimeout(3000);
+  const d0 = await page.evaluate(() => window.__bg.draws.length);
+  await page.waitForTimeout(2000);
+  const slow = (await page.evaluate(() => window.__bg.draws.length) - d0) / 2;
+  assert.ok(slow <= 27, `still drew ${slow} times a second on slow frames`);
+  await run(page, `window.__slow=false`);
+  await page.waitForTimeout(3500);
+  const back = await ratio(1500);
+  assert.ok(back >= .7, `drew on ${back} of frames after catching up`);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
 
 test('with reduced motion the background draws once and holds still', async t => {
   const { ctx, page, errors } = await open('iPhone 13', { reduced: true });
@@ -132,15 +160,15 @@ test('the background redraws straight after a resize', async t => {
 
 test('the streak bar shrinks without layout and resets when the streak runs out', async () => {
   const { ctx, page } = await open('iPhone 13');
-  await page.evaluate(() => { mult = 4; lastF = performance.now() - 3000; kickMult(); });
+  await run(page, `mult=4;lastF=performance.now()-3000;kickMult()`);
   await page.waitForTimeout(200);
-  const live = await page.evaluate(() => ({ mult, tf: document.getElementById('multBar').style.transform }));
+  const live = await peek(page, `{mult, tf: document.getElementById('multBar').style.transform}`);
   assert.equal(live.mult, 4);
   const k = Number(live.tf.match(/scaleX\(([\d.]+)\)/)[1]);
   assert.ok(k > .3 && k < .55, `bar at ${k}`);
-  await page.evaluate(() => { lastF = performance.now() - 6000; });
+  await run(page, `lastF=performance.now()-6000`);
   await page.waitForTimeout(200);
-  const done = await page.evaluate(() => ({ mult, txt: document.getElementById('mult').textContent, tf: document.getElementById('multBar').style.transform }));
+  const done = await peek(page, `{mult, txt: document.getElementById('mult').textContent, tf: document.getElementById('multBar').style.transform}`);
   assert.deepEqual(done, { mult: 1, txt: 'x1', tf: 'scaleX(0)' });
   await ctx.close();
 });
