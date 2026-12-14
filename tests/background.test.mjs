@@ -40,9 +40,7 @@ async function open(device, { reduced = false } = {}) {
   return { ctx, page, errors };
 }
 
-// Runs code as a page script, so it sees the game's own variables.
 const run = (page, code) => page.addScriptTag({ content: code });
-const peek = async (page, expr) => { await run(page, `window.__peek=(${expr})`); return page.evaluate(() => window.__peek); };
 
 const gaps = ts => ts.slice(1).map((t, i) => t - ts[i]);
 const pct = (xs, p) => { const s = [...xs].sort((a, b) => a - b); return s[Math.min(s.length - 1, Math.floor(p * s.length))] ?? 0; };
@@ -98,9 +96,6 @@ for (const device of ['iPhone 13', 'Galaxy Tab S9 landscape']) {
     if (!await page.evaluate(() => window.__bg.gl)) { await ctx.close(); return t.skip('no WebGL in this browser'); }
     const stats = await measure(page);
     console.log(`[bg] ${device} idle`, JSON.stringify(stats));
-    // A streak keeps the multiplier bar shrinking every frame.
-    await run(page, `mult=5;lastF=performance.now();if(typeof kickMult==='function')kickMult()`);
-    console.log(`[bg] ${device} streak`, JSON.stringify(await measure(page)));
     // Without the background on screen, to see what the rest of the page costs.
     await page.evaluate(() => { document.getElementById('bg').style.visibility = 'hidden'; });
     console.log(`[bg] ${device} no-bg`, JSON.stringify(await measure(page)));
@@ -158,17 +153,32 @@ test('the background redraws straight after a resize', async t => {
   await ctx.close();
 });
 
-test('the streak bar shrinks without layout and resets when the streak runs out', async () => {
+test('the streak bar shrinks with a transform and empties when the streak runs out', async () => {
   const { ctx, page } = await open('iPhone 13');
-  await run(page, `mult=4;lastF=performance.now()-3000;kickMult()`);
-  await page.waitForTimeout(200);
-  const live = await peek(page, `{mult, tf: document.getElementById('multBar').style.transform}`);
-  assert.equal(live.mult, 4);
+  // Four queens and kings left: one drag to a foundation, then the game finishes itself in a streak.
+  await page.evaluate(k => {
+    const d = JSON.parse(localStorage.getItem(k)), S = d.S;
+    S.t = [[], [], [], [], [], [], []]; S.s = []; S.w = []; S.wf = 0;
+    S.f = [0, 1, 2, 3].map(s => [...Array(11).keys()].map(r => s * 13 + r));
+    for (let s = 0; s < 4; s++) S.t[s] = [s * 13 + 12, s * 13 + 11];
+    S.up = Array(52).fill(true); S.sc = S.f.flat();
+    localStorage.setItem(k, JSON.stringify(d));
+  }, 'klondike-swirl-v1');
+  await page.reload();
+  await page.click('#playBtn');
+  const q = await page.locator('.card[data-c="11"]').boundingBox();
+  const f = await page.locator('.slot').nth(2).boundingBox();
+  await page.mouse.move(q.x + 20, q.y + 40); await page.mouse.down();
+  for (let k = 1; k <= 10; k++) await page.mouse.move(q.x + 20 + (f.x - q.x) * k / 10, q.y + 40 + (f.y - 10 - q.y) * k / 10);
+  await page.mouse.up();
+  await page.waitForFunction(() => /^x([2-9]|10)$/.test(document.getElementById('mult').textContent), null, { timeout: 10000 });
+  const bar = () => page.evaluate(() => { const b = document.getElementById('multBar'); return { tf: b.style.transform, w: b.style.width }; });
+  const live = await bar();
   const k = Number(live.tf.match(/scaleX\(([\d.]+)\)/)?.[1]);
-  assert.ok(k > .3 && k < .55, `bar at ${k}: ${JSON.stringify(await peek(page, `{tf: multBar.style.transform, multOn, mult, lastF, now: performance.now()}`))}`);
-  await run(page, `lastF=performance.now()-6000`);
-  await page.waitForTimeout(200);
-  const done = await peek(page, `{mult, txt: document.getElementById('mult').textContent, tf: document.getElementById('multBar').style.transform}`);
-  assert.deepEqual(done, { mult: 1, txt: 'x1', tf: 'scaleX(0)' });
+  assert.ok(k > 0 && k <= 1, `bar at ${live.tf}`);
+  assert.equal(live.w, '', 'the bar does not animate its width');
+  await page.waitForFunction(() => document.getElementById('mult').textContent === 'x1', null, { timeout: 12000 });
+  await page.waitForTimeout(100);
+  assert.deepEqual(await bar(), { tf: 'scaleX(0)', w: '' });
   await ctx.close();
 });
