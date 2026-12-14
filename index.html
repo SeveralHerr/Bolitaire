@@ -289,7 +289,7 @@ function move(loc,to){
 }
 function drawStock(){
   if(!S.s.length&&!S.w.length)return;
-  hist.push(snap());
+  hist.push(snap());if(hist.length>300)hist.shift();
   if(S.s.length){S.wf=0;for(let n=0;n<S.draw&&S.s.length;n++){const c=S.s.pop();S.up[c]=true;S.w.push(c);S.wf++}sfx.turn()}
   else{S.s=S.w.reverse();S.w=[];S.wf=0;S.s.forEach(c=>S.up[c]=false);sfx.shuffle()}
   S.moves++;render();after();
@@ -599,14 +599,17 @@ function play(step,t){
   // Opaque, no depth or stencil: the compositor can skip blending this full-screen layer.
   const cv=$('bg'),gl=cv.getContext('webgl',{alpha:false,depth:false,stencil:false,antialias:false,preserveDrawingBuffer:false,powerPreference:'low-power'});if(!gl)return;
   const vs=`attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}`;
-  const fs=`precision mediump float;uniform float t;uniform vec2 res;
+  // Phones run this shader in 16-bit floats, where a clock in seconds loses its fractions after a few
+  // minutes and the swirl starts to step. So the clock never reaches the shader: each motion is passed
+  // as an angle wrapped to one turn, which gives the same picture at any time.
+  const fs=`precision mediump float;uniform vec4 k;uniform float k4;uniform vec2 res;
   void main(){
     vec2 uv=(gl_FragCoord.xy-.5*res)/min(res.x,res.y);
     float r=length(uv),a=atan(uv.y,uv.x);
-    a+=t*.07+r*2.2-sin(r*2.5-t*.25)*.5;
+    a+=k.x+r*2.2-sin(r*2.5-k.y)*.5;
     vec2 p=vec2(cos(a),sin(a))*r*3.2;
-    for(int i=0;i<5;i++){float fi=float(i);p+=vec2(sin(p.y*1.2+t*.18+fi),cos(p.x*1.1-t*.15+fi*1.7))*.42;}
-    float v=sin(p.x+p.y)*.5+.5,w=sin(length(p)*1.4-t*.35)*.5+.5;
+    for(int i=0;i<5;i++){float fi=float(i);p+=vec2(sin(p.y*1.2+k.z+fi),cos(p.x*1.1-k.w+fi*1.7))*.42;}
+    float v=sin(p.x+p.y)*.5+.5,w=sin(length(p)*1.4-k4)*.5+.5;
     vec3 dark=vec3(.12,.2,.22),redc=vec3(.86,.26,.22),blue=vec3(0.,.42,.72);
     vec3 col=mix(dark,redc,smoothstep(.35,.75,v));
     col=mix(col,blue,smoothstep(.5,.9,w)*.85);
@@ -620,19 +623,21 @@ function play(step,t){
   gl.useProgram(pr);
   const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
   const loc=gl.getAttribLocation(pr,'p');gl.enableVertexAttribArray(loc);gl.vertexAttribPointer(loc,2,gl.FLOAT,false,0,0);
-  const ut=gl.getUniformLocation(pr,'t'),ur=gl.getUniformLocation(pr,'res');
+  const uk=gl.getUniformLocation(pr,'k'),uk4=gl.getUniformLocation(pr,'k4'),ur=gl.getUniformLocation(pr,'res');
+  const TAU=Math.PI*2,turn=x=>x%TAU;
   const t0=performance.now();let last=-1e9;
-  const draw=now=>{last=now;gl.uniform1f(ut,(now-t0)/1000);gl.drawArrays(gl.TRIANGLES,0,3)};
+  const draw=now=>{last=now;const t=(now-t0)/1000;
+    gl.uniform4f(uk,turn(t*.07),turn(t*.25),turn(t*.18),turn(t*.15));gl.uniform1f(uk4,turn(t*.35));gl.drawArrays(gl.TRIANGLES,0,3)};
   // Still drawn at 1/5 size and scaled up with hard pixels; resizing clears it, so redraw at once.
   const size=()=>{const w=Math.ceil(innerWidth/5),h=Math.ceil(innerHeight/5);if(w===cv.width&&h===cv.height)return;
     cv.width=w;cv.height=h;gl.viewport(0,0,w,h);gl.uniform2f(ur,w,h);draw(performance.now())};
   cv.width=cv.height=0;size();cv.classList.add('gl');addEventListener('resize',size);
   // Every display frame on 60 and 90 Hz screens, every other one on 120 Hz, so the spacing stays even.
-  // If frames start arriving late, draw every 2nd or 3rd one (never fewer than before) until they catch up.
+  // If frames run late for a while, skip every other one (still 30 a second) and come back once they recover.
   let gap=10,prev=0,sum=0,n=0;
   const frame=now=>{
     const g=now-prev;prev=now;if(g>0&&g<200){sum+=g;n++}
-    if(n===30){const avg=sum/n;gap=avg>24?Math.min(gap*2,40):avg<21?Math.max(gap/2,10):gap;sum=n=0}
+    if(n===30){const avg=sum/n;gap=avg>26?20:avg<23?10:gap;sum=n=0}
     if(now-last>=gap&&!document.hidden)draw(now);
     requestAnimationFrame(frame);
   };
