@@ -101,3 +101,17 @@ test('gives up honestly: a time limit or node limit ends in "unknown"', () => {
   assert.ok(Date.now() - t < 600, `stopped after ${Date.now() - t} ms`);
   assert.equal(solveKlondike(start, { ms: 60000, nodes: 2000 }).result, 'unknown');
 });
+
+test('proves real losses: late-game positions that brute force shows cannot be won', { timeout: 300000 }, () => {
+  // Found by searching random endgames for ones the brute force proves lost (12 per draw mode).
+  const lost = JSON.parse(readFileSync(resolve('tests/lost-endgames.json'), 'utf8'));
+  assert.ok(lost.filter(x => x.draw === 1).length >= 10 && lost.filter(x => x.draw === 3).length >= 10);
+  const ms = [];
+  for (const [i, st] of lost.entries()) {
+    assert.equal(naive(st), 'lose', `fixture ${i} is lost`);
+    const r = solveKlondike(st, { ms: 5000 });
+    assert.equal(r.result, 'lose', `fixture ${i} (draw ${st.draw}): solver says ${r.result}\n${JSON.stringify(st)}`);
+    ms.push(r.ms);
+  }
+  console.log(`# ${lost.length} lost endgames proved lost; median ${median(ms)} ms, slowest ${Math.max(...ms)} ms`);
+});
