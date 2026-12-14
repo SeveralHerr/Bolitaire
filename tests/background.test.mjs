@@ -67,7 +67,10 @@ async function measure(page, ms = 3000) {
     bgUpdatesPerSec: r1(d.length / sec),
     bgGapMedianMs: r1(pct(dg, .5)), bgGapP95Ms: r1(pct(dg, .95)), bgGapSdMs: r1(sd),
     framesPerSec: r1(f.length / sec), frameGapP95Ms: r1(pct(fg, .95)), framesOver25ms: fg.filter(g => g > 25).length,
+    bgPerFrame: r1(d.length / (f.length || 1)),
     mainThreadMsPerSec: r1(((m1.TaskDuration ?? 0) - (m0.TaskDuration ?? 0)) * 1000 / sec),
+    scriptMsPerSec: r1(((m1.ScriptDuration ?? 0) - (m0.ScriptDuration ?? 0)) * 1000 / sec),
+    styleMsPerSec: r1(((m1.RecalcStyleDuration ?? 0) - (m0.RecalcStyleDuration ?? 0)) * 1000 / sec),
     layoutsPerSec: per('LayoutCount'), styleRecalcsPerSec: per('RecalcStyleCount'),
   };
 }
@@ -94,9 +97,50 @@ for (const device of ['iPhone 13', 'Galaxy Tab S9 landscape']) {
     // A streak keeps the multiplier bar shrinking every frame.
     await page.evaluate(() => { mult = 5; lastF = performance.now(); if (typeof kickMult === 'function') kickMult(); });
     console.log(`[bg] ${device} streak`, JSON.stringify(await measure(page)));
+    // Without the background on screen, to see what the rest of the page costs.
+    await page.evaluate(() => { document.getElementById('bg').style.visibility = 'hidden'; });
+    console.log(`[bg] ${device} no-bg`, JSON.stringify(await measure(page)));
+    await page.evaluate(() => { document.getElementById('bg').style.visibility = ''; });
     console.log(`[bg] ${device} look`, await lookPrint(page));
     assert.ok(stats.bgUpdatesPerSec > 5, 'background is animating');
+    // It redraws on (nearly) every display frame, not every third one.
+    assert.ok(stats.bgPerFrame >= .7, `background drew on ${stats.bgPerFrame} of frames`);
     assert.deepEqual(errors, []);
     await ctx.close();
   });
 }
+
+test('with reduced motion the background draws once and holds still', async t => {
+  const { ctx, page, errors } = await open('iPhone 13', { reduced: true });
+  if (!await page.evaluate(() => window.__bg.gl)) { await ctx.close(); return t.skip('no WebGL in this browser'); }
+  await page.waitForTimeout(1000);
+  assert.equal(await page.evaluate(() => window.__bg.draws.length), 1);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('the background redraws straight after a resize', async t => {
+  const { ctx, page } = await open('iPhone 13', { reduced: true });
+  if (!await page.evaluate(() => window.__bg.gl)) { await ctx.close(); return t.skip('no WebGL in this browser'); }
+  await page.setViewportSize({ width: 600, height: 400 });
+  await page.waitForTimeout(300);
+  const { n, w, h } = await page.evaluate(() => ({ n: window.__bg.draws.length, w: document.getElementById('bg').width, h: document.getElementById('bg').height }));
+  assert.equal(n, 2);
+  assert.deepEqual([w, h], [120, 80]);
+  await ctx.close();
+});
+
+test('the streak bar shrinks without layout and resets when the streak runs out', async () => {
+  const { ctx, page } = await open('iPhone 13');
+  await page.evaluate(() => { mult = 4; lastF = performance.now() - 3000; kickMult(); });
+  await page.waitForTimeout(200);
+  const live = await page.evaluate(() => ({ mult, tf: document.getElementById('multBar').style.transform }));
+  assert.equal(live.mult, 4);
+  const k = Number(live.tf.match(/scaleX\(([\d.]+)\)/)[1]);
+  assert.ok(k > .3 && k < .55, `bar at ${k}`);
+  await page.evaluate(() => { lastF = performance.now() - 6000; });
+  await page.waitForTimeout(200);
+  const done = await page.evaluate(() => ({ mult, txt: document.getElementById('mult').textContent, tf: document.getElementById('multBar').style.transform }));
+  assert.deepEqual(done, { mult: 1, txt: 'x1', tf: 'scaleX(0)' });
+  await ctx.close();
+});

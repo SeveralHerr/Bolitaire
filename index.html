@@ -20,6 +20,7 @@
 *{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 html,body{margin:0;height:100%;overflow:hidden;background:#1b2a2e;color:#fff;font-family:'Jersey 10',system-ui,sans-serif;font-weight:400}
 #bg{position:fixed;inset:0;width:100%;height:100%;image-rendering:pixelated;z-index:0;background:radial-gradient(circle at 30% 30%,#b8382f,#173a52 60%,#121a1c)}
+#bg.gl{background:none}
 #crt{position:fixed;inset:0;pointer-events:none;z-index:60;background:repeating-linear-gradient(0deg,rgba(0,0,0,.14) 0 1px,transparent 1px 3px),radial-gradient(ellipse at center,transparent 55%,rgba(0,0,0,.6) 100%)}
 #app{position:relative;z-index:1;height:100vh;height:100dvh;display:flex;flex-direction:column;max-width:780px;margin:0 auto;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
 header{display:flex;gap:6px;padding:10px 8px 4px}
@@ -28,7 +29,7 @@ header{display:flex;gap:6px;padding:10px 8px 4px}
 .box b{display:block;font-size:29px;line-height:1;font-weight:400;text-shadow:0 2px 0 rgba(0,0,0,.4)}
 #scoreB{background:var(--blue)}#scoreB small{color:#d4ecff}
 #multB{background:var(--red)}#multB small{color:#ffd9d4}
-#multBar{position:absolute;left:0;bottom:0;height:4px;background:#ffd36b;width:0}
+#multBar{position:absolute;left:0;bottom:0;height:4px;background:#ffd36b;width:100%;transform:scaleX(0);transform-origin:0 0}
 .bump{animation:bump .3s cubic-bezier(.3,1.8,.5,1)}
 @keyframes bump{0%{transform:scale(1.35) rotate(-4deg)}100%{transform:none}}
 #board{position:relative;flex:1;touch-action:none}
@@ -255,7 +256,10 @@ function hud(){
 }
 function bump(e){e.classList.remove('bump');void e.offsetWidth;e.classList.add('bump')}
 setInterval(()=>{if(S&&S.moves>0&&!S.won&&!document.hidden&&$('title').hidden){S.time++;$('time').textContent=fmt(S.time);if(S.time%10===0)save()}},1000);
-(function loop(){const left=Math.max(0,1-(performance.now()-lastF)/6000);$('multBar').style.width=(mult>1?left*100:0)+'%';if(mult>1&&left===0){mult=1;$('mult').textContent='x1'}requestAnimationFrame(loop)})();
+// The streak bar shrinks on the compositor (no layout) and only runs while a streak is live.
+const multBar=$('multBar');let multOn=false;
+function multTick(){const left=Math.max(0,1-(performance.now()-lastF)/6000);multBar.style.transform=`scaleX(${mult>1?left:0})`;if(mult>1&&left===0){mult=1;$('mult').textContent='x1'}if(mult>1)requestAnimationFrame(multTick);else multOn=false}
+function kickMult(){if(!multOn){multOn=true;requestAnimationFrame(multTick)}}
 
 /* ---------- moves ---------- */
 function pop(c,base,m){
@@ -274,7 +278,7 @@ function move(loc,to){
   let fresh=false;
   if(to.p==='f'){
     fresh=!S.sc.includes(cards[0]);
-    if(fresh){S.sc.push(cards[0]);const now=performance.now();mult=now-lastF<6000?Math.min(mult+1,10):1;lastF=now;pts=10*mult;bump($('multB'))}
+    if(fresh){S.sc.push(cards[0]);const now=performance.now();mult=now-lastF<6000?Math.min(mult+1,10):1;lastF=now;kickMult();pts=10*mult;bump($('multB'))}
     sfx.chime(fresh?mult:1);
   }else{if(loc.p==='w')pts=5;if(loc.p==='f')pts=-15;sfx.place()}
   if(loc.p==='t'&&src.length&&!S.up[src[src.length-1]]){const c=src[src.length-1];S.up[c]=true;pts+=5;setTimeout(()=>{flipFx(c);sfx.flip()},90)}
@@ -580,7 +584,8 @@ function play(step,t){
 
 /* ---------- swirling background ---------- */
 (function bg(){
-  const cv=$('bg'),gl=cv.getContext('webgl',{antialias:false,preserveDrawingBuffer:false});if(!gl)return;
+  // Opaque, no depth or stencil: the compositor can skip blending this full-screen layer.
+  const cv=$('bg'),gl=cv.getContext('webgl',{alpha:false,depth:false,stencil:false,antialias:false,preserveDrawingBuffer:false,powerPreference:'low-power'});if(!gl)return;
   const vs=`attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}`;
   const fs=`precision mediump float;uniform float t;uniform vec2 res;
   void main(){
@@ -604,14 +609,18 @@ function play(step,t){
   const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
   const loc=gl.getAttribLocation(pr,'p');gl.enableVertexAttribArray(loc);gl.vertexAttribPointer(loc,2,gl.FLOAT,false,0,0);
   const ut=gl.getUniformLocation(pr,'t'),ur=gl.getUniformLocation(pr,'res');
-  const size=()=>{cv.width=Math.ceil(innerWidth/5);cv.height=Math.ceil(innerHeight/5);gl.viewport(0,0,cv.width,cv.height)};
-  size();addEventListener('resize',size);
-  let last=0;const t0=performance.now();
+  const t0=performance.now();let last=-1e9;
+  const draw=now=>{last=now;gl.uniform1f(ut,(now-t0)/1000);gl.drawArrays(gl.TRIANGLES,0,3)};
+  // Still drawn at 1/5 size and scaled up with hard pixels; resizing clears it, so redraw at once.
+  const size=()=>{const w=Math.ceil(innerWidth/5),h=Math.ceil(innerHeight/5);if(w===cv.width&&h===cv.height)return;
+    cv.width=w;cv.height=h;gl.viewport(0,0,w,h);gl.uniform2f(ur,w,h);draw(performance.now())};
+  cv.width=cv.height=0;size();cv.classList.add('gl');addEventListener('resize',size);
+  // Every display frame on 60 and 90 Hz screens, every other one on 120 Hz, so the spacing stays even.
   const frame=now=>{
-    if(now-last>40&&!document.hidden){last=now;gl.uniform1f(ut,(now-t0)/1000);gl.uniform2f(ur,cv.width,cv.height);gl.drawArrays(gl.TRIANGLES,0,3)}
-    if(!reduce)requestAnimationFrame(frame);
+    if(now-last>=10&&!document.hidden)draw(now);
+    requestAnimationFrame(frame);
   };
-  requestAnimationFrame(frame);
+  if(!reduce)requestAnimationFrame(frame);
 })();
 
 /* ---------- install as an app ---------- */
