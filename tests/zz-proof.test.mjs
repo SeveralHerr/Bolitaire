@@ -29,6 +29,7 @@ async function view(url, w, h, { stage = 'play', saved, bg = true, dsf = 1, moti
   const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: dsf, reducedMotion: motion, hasTouch: true, isMobile: true });
   const page = await ctx.newPage();
   await page.addInitScript(([k, v]) => {
+    const si = window.setInterval; window.setInterval = (f, ms, ...r) => ms === 1000 ? 0 : si(f, ms, ...r);
     let s = 12345; Math.random = () => (s = (s * 16807) % 2147483647) / 2147483647;
     if (v) localStorage.setItem(k, v);
   }, [KEY, saved ? JSON.stringify(saved) : null]);
