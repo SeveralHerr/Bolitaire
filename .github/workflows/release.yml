@@ -1,33 +1,46 @@
 name: Release
 
+# Releases the version in package.json when it has no release yet.
+# Runs on pushes to main (bump the version to release) and on pushed v* tags.
 on:
   push:
+    branches: [main]
     tags: ['v*']
+  workflow_dispatch:
 
 permissions:
   contents: write
 
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 jobs:
   release:
     runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - name: Pick version
+        id: ver
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then tag="$GITHUB_REF_NAME"; else tag="v$(node -p "require('./package.json').version")"; fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          if gh release view "$tag" >/dev/null 2>&1; then echo "exists=true" >> "$GITHUB_OUTPUT"; echo "$tag is already released"; else echo "exists=false" >> "$GITHUB_OUTPUT"; fi
+      - if: steps.ver.outputs.exists == 'false'
+        uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
-      - run: npm ci
-      - run: npx playwright install --with-deps chromium
-      - run: npm test
-      - run: npm run build
-      - name: Package
-        run: |
-          cp dist/index.html "bolitaire-${GITHUB_REF_NAME}.html"
-          (cd dist && zip -r "../bolitaire-${GITHUB_REF_NAME}.zip" .)
-      - name: Create release
+      - if: steps.ver.outputs.exists == 'false'
+        run: npm ci && npx playwright install --with-deps chromium && npm test && npm run build
+      - if: steps.ver.outputs.exists == 'false'
+        name: Package and release
         env:
-          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.ver.outputs.tag }}
         run: |
-          gh release create "$GITHUB_REF_NAME" \
-            "bolitaire-${GITHUB_REF_NAME}.html" "bolitaire-${GITHUB_REF_NAME}.zip" \
-            --title "Bolitaire $GITHUB_REF_NAME" --generate-notes
+          cp dist/index.html "bolitaire-${TAG}.html"
+          (cd dist && zip -r "../bolitaire-${TAG}.zip" .)
+          gh release create "$TAG" "bolitaire-${TAG}.html" "bolitaire-${TAG}.zip" \
+            --target "$GITHUB_SHA" --title "Bolitaire $TAG" --generate-notes

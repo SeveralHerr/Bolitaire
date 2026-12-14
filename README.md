@@ -28,4 +28,4 @@ npm run build   # writes dist/
 npm run media   # regenerates docs/ screenshots and GIFs (needs ffmpeg)
 ```
 
-To make a release, push a version tag such as `v1.0.1`.
+To make a release, bump `version` in `package.json` and push to `main` (or push a tag such as `v1.0.1`).
