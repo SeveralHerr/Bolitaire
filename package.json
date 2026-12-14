@@ -1,0 +1,18 @@
+{
+  "name": "bolitaire",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Klondike solitaire with a pixel/CRT look and a synth soundtrack, in one HTML file.",
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "node --test \"tests/**/*.test.mjs\"",
+    "media": "node scripts/media.mjs"
+  },
+  "devDependencies": {
+    "playwright": "1.63.0"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

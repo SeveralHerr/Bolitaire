@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
-<title>Solitaire</title>
-<meta name="claude:search" content="A Klondike solitaire card game for phones and desktops. Drag cards to build foundations from ace to king, with undo, draw one or draw three, scoring with a streak multiplier and auto-complete. It has a retro pixel-art casino look with a swirling red and blue paint background, CRT scanlines, chunky cards and a synth soundtrack.">
+<title>Bolitaire</title>
+<meta name="claude:search" content="Bolitaire, a Klondike solitaire card game for phones and desktops. Drag cards to build foundations from ace to king, with undo, draw one or draw three, scoring with a streak multiplier and auto-complete. It has a retro pixel-art casino look with a swirling red and blue paint background, CRT scanlines, chunky cards and a synth soundtrack.">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -142,7 +142,7 @@ let prefs={music:true,draw:1},resumed=false;
 
 /* ---------- title letters ---------- */
 const wave=(el,txt)=>{el.innerHTML=[...txt].map((ch,i)=>`<span style="animation-delay:${i*.12}s">${ch===" "?"\u00a0":ch}</span>`).join('')};
-wave($('logo'),'SOLITAIRE');wave($('winLogo'),'YOU WIN');
+wave($('logo'),'BOLITAIRE');wave($('winLogo'),'YOU WIN');
 
 /* ---------- cards ---------- */
 const els=[];

@@ -1,16 +1,31 @@
-# Solitaire
+# Bolitaire
 
-Klondike solitaire in a single HTML file. It has a pixel-art and CRT look, a swirling paint background, and a synth soundtrack generated in the browser.
+[![CI](https://github.com/SeveralHerr/bolitaire/actions/workflows/ci.yml/badge.svg)](https://github.com/SeveralHerr/bolitaire/actions/workflows/ci.yml)
+
+Klondike solitaire with a pixel-art, CRT-style look and a synth soundtrack. The whole game is one HTML file.
+
+<p>
+  <img src="docs/title.png" width="260" alt="Title screen">
+  <img src="docs/game.png" width="260" alt="A game in progress">
+</p>
+
+<p>
+  <img src="docs/gameplay.gif" width="260" alt="Dragging cards and building a streak">
+  <img src="docs/win.gif" width="260" alt="Auto-complete and the win screen">
+</p>
 
 ## Play
 
-Open `index.html` in any modern browser. You don't need to build or install anything.
+Open `index.html` in a browser, or download the latest release.
 
-## Features
+## Develop
 
-- Standard Klondike rules, with Draw 1 or Draw 3 fixed for each deal.
-- Drag cards to move them, and tap the deck to draw.
-- Undo, auto-complete, a timer and a move counter.
-- Scoring with a streak multiplier. Each card earns foundation points only once.
-- Your game is saved in the browser, so you can pick up where you left off.
-- The music and sound effects are synthesized with the Web Audio API, so there are no audio files.
+```sh
+npm ci
+npx playwright install chromium
+npm test        # browser tests
+npm run build   # writes dist/
+npm run media   # regenerates docs/ screenshots and GIFs (needs ffmpeg)
+```
+
+To make a release, push a version tag such as `v1.0.1`.
