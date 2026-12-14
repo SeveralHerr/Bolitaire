@@ -529,15 +529,15 @@ function loadSnd(){
   })));
 }
 // Plays a card sample; returns false if it isn't decoded yet so the synth sound can stand in.
-function smp(k,t){
+function smp(k,t,vol){
   const b=A.buf&&A.buf[k];if(!b)return false;
   const C=A.ctx,s=C.createBufferSource(),g=C.createGain();
-  s.buffer=b;s.playbackRate.value=.96+Math.random()*.08;g.gain.value=SVOL[k];
+  s.buffer=b;s.playbackRate.value=.96+Math.random()*.08;g.gain.value=vol??SVOL[k];
   s.connect(g).connect(A.fx);s.start(t??C.currentTime);return true;
 }
 const sfx={
   place(){if(!ok()||smp('place'))return;noise({ff:2600,q:1.5,v:.35,dur:.05});tone({type:'triangle',f:420,f2:220,dur:.08,v:.25})},
-  pick(){if(!ok())return;noise({ff:4000,q:2,v:.15,dur:.04});tone({type:'square',f:660,f2:880,dur:.05,v:.06,lp:2500})},
+  pick(){if(!ok()||smp('turn',undefined,.4))return;noise({ff:2400,q:.7,v:.1,dur:.07})}, // quiet card slide as it lifts
   draw(){if(!ok())return;noise({ff:3200,q:1,v:.25,dur:.06});tone({type:'triangle',f:600,f2:500,dur:.05,v:.12})},
   flip(){if(!ok()||smp('turn'))return;noise({ff:5000,q:3,v:.2,dur:.035});tone({type:'square',f:990,dur:.05,v:.05,lp:3000})},
   turn(){if(!ok()||smp('turn'))return;this.draw()},
