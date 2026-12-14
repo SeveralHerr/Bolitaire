@@ -164,9 +164,20 @@ test('the background redraws on every frame and backs off when frames run late',
   // Make every frame take about 35 ms, like a device that cannot keep up.
   await run(page, `window.__slow=true;(function s(){if(!window.__slow)return;const e=performance.now()+25;while(performance.now()<e);requestAnimationFrame(s)})()`);
   await page.waitForTimeout(3000);
-  // Frames this late are all drawn: it only skips frames that come quicker than 20 ms apart.
-  const slow = await ratio(2000);
-  assert.ok(slow >= .85, `drew on only ${slow} of slow frames`);
+  // Backing off only skips a frame that comes less than 20 ms after the last drawn one.
+  const from = await page.evaluate(() => performance.now());
+  await page.waitForTimeout(2000);
+  const { draws, frames } = await page.evaluate(() => window.__bg);
+  const fs = frames.filter(f => f >= from);
+  let lastDrawn = null, missed = 0, skipped = 0;
+  fs.forEach((f, i) => {
+    const next = fs[i + 1] ?? Infinity, drawn = draws.some(d => d >= f && d < next);
+    if (!drawn) { skipped++; if (lastDrawn !== null && f - lastDrawn >= 21) missed++; }
+    else lastDrawn = f;
+  });
+  console.log(`[bg] slow frames: ${fs.length} frames, ${skipped} skipped, ${missed} skipped too late`);
+  assert.ok(skipped > 0, 'backs off on slow frames');
+  assert.ok(missed <= 2, `${missed} frames came 20 ms or more after the last drawn one and were skipped`);
   await run(page, `window.__slow=false`);
   await page.waitForTimeout(3500);
   const back = await ratio(1500);
