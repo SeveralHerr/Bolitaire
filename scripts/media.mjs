@@ -8,7 +8,7 @@ import { pathToFileURL } from 'node:url';
 
 const URL = pathToFileURL(resolve('index.html')).href;
 const KEY = 'klondike-swirl-v1';
-const VIEW = { width: 390, height: 780 };
+const VIEW = { width: 960, height: 720 }; // 4:3 landscape
 
 // A staged mid-game board, so the media shows real play.
 function midGame() {
@@ -61,7 +61,7 @@ async function gif(ctx, p, name, start) {
   const webm = join(tmp, (await readdir(tmp)).find(f => f.endsWith('.webm')));
   const ss = ((start - p._t0) / 1000).toFixed(2);
   execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-ss', ss, '-t', dur.toFixed(2), '-i', webm,
-    '-vf', 'fps=12,scale=300:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=48:stats_mode=diff[p];[b][p]paletteuse=dither=none:diff_mode=rectangle',
+    '-vf', 'fps=12,scale=480:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=48:stats_mode=diff[p];[b][p]paletteuse=dither=none:diff_mode=rectangle',
     `docs/${name}`]);
   await rm(webm);
   console.log(`docs/${name}`);

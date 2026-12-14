@@ -5,13 +5,13 @@
 Klondike solitaire with a pixel-art, CRT-style look and a synth soundtrack. The whole game is one HTML file.
 
 <p>
-  <img src="docs/title.png" width="260" alt="Title screen">
-  <img src="docs/game.png" width="260" alt="A game in progress">
+  <img src="docs/title.png" width="420" alt="Title screen">
+  <img src="docs/game.png" width="420" alt="A game in progress">
 </p>
 
 <p>
-  <img src="docs/gameplay.gif" width="260" alt="Dragging cards and building a streak">
-  <img src="docs/win.gif" width="260" alt="Auto-complete and the win screen">
+  <img src="docs/gameplay.gif" width="420" alt="Dragging cards and building a streak">
+  <img src="docs/win.gif" width="420" alt="Auto-complete and the win screen">
 </p>
 
 ## Play
