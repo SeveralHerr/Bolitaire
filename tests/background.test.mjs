@@ -164,11 +164,9 @@ test('the background redraws on every frame and backs off when frames run late',
   // Make every frame take about 35 ms, like a device that cannot keep up.
   await run(page, `window.__slow=true;(function s(){if(!window.__slow)return;const e=performance.now()+25;while(performance.now()<e);requestAnimationFrame(s)})()`);
   await page.waitForTimeout(3000);
-  // Never slower than the old 20 a second, however late the frames run.
-  const d0 = await page.evaluate(() => window.__bg.draws.length);
-  await page.waitForTimeout(2000);
-  const slow = (await page.evaluate(() => window.__bg.draws.length) - d0) / 2;
-  assert.ok(slow >= 24, `only drew ${slow} times a second on slow frames`);
+  // Frames this late are all drawn: it only skips frames that come quicker than 20 ms apart.
+  const slow = await ratio(2000);
+  assert.ok(slow >= .85, `drew on only ${slow} of slow frames`);
   await run(page, `window.__slow=false`);
   await page.waitForTimeout(3500);
   const back = await ratio(1500);
