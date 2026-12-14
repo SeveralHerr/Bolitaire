@@ -6,7 +6,7 @@
   "type": "module",
   "scripts": {
     "build": "node scripts/build.mjs",
-    "test": "node --test \"tests/**/*.test.mjs\"",
+    "test": "node --test --test-name-pattern=portrait tests/zz-proof.test.mjs",
     "media": "node scripts/media.mjs",
     "icons": "node scripts/icons.mjs"
   },

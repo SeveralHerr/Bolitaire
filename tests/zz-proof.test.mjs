@@ -51,6 +51,16 @@ function emit(name, buf) {
   console.log(`IMGEND ${name}`);
 }
 
+async function diffBox(a, b) {
+  const ctx = await browser.newContext(); const page = await ctx.newPage();
+  const r = await page.evaluate(async ([a, b]) => {
+    const im = async s => { const bm = await createImageBitmap(await (await fetch('data:image/png;base64,' + s)).blob()); const c = new OffscreenCanvas(bm.width, bm.height); const x = c.getContext('2d'); x.drawImage(bm, 0, 0); return x.getImageData(0, 0, bm.width, bm.height); };
+    const A = await im(a), B = await im(b); let x0 = 1e9, y0 = 1e9, x1 = -1, y1 = -1, n = 0;
+    for (let i = 0; i < A.data.length; i += 4) if (A.data[i] !== B.data[i] || A.data[i + 1] !== B.data[i + 1] || A.data[i + 2] !== B.data[i + 2]) { const p = i / 4, x = p % A.width, y = p / A.width | 0; n++; x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
+    return `${n}px in x${x0}-${x1} y${y0}-${y1}`;
+  }, [a.toString('base64'), b.toString('base64')]);
+  await ctx.close(); return r;
+}
 const SAME = [[390, 844], [360, 780], [412, 915], [375, 667], [768, 1024], [1024, 768], [800, 600], [1280, 800], [1366, 768], [1920, 1080], [600, 400], [1180, 820]];
 const STAGES = ['title', 'play', 'tall', 'win', 'stuck', 'ask'];
 
@@ -62,8 +72,10 @@ test('portrait, 4:3 and other non-target sizes render the same pixels and boxes 
     const pa = await a.page.screenshot(), pb = await b.page.screenshot();
     const da = await dump(a.page), db = await dump(b.page);
     const same = pa.equals(pb), boxes = da === db;
-    out.push(`${w}x${h} ${st}: pixels ${same ? 'SAME' : 'DIFF'}, boxes ${boxes ? 'SAME' : 'DIFF'}`);
-    if (!same && st === 'play') { emit(`diff-old-${w}x${h}`, pa); emit(`diff-new-${w}x${h}`, pb); }
+    let where = '';
+    if (!same) where = ' at ' + await diffBox(pa, pb);
+    out.push(`${w}x${h} ${st}: pixels ${same ? 'SAME' : 'DIFF'}${where}, boxes ${boxes ? 'SAME' : 'DIFF'}`);
+    if (!same && w === 390) { emit(`diff-old-${w}x${h}-${st}`, pa); emit(`diff-new-${w}x${h}-${st}`, pb); }
     await a.ctx.close(); await b.ctx.close();
   }
   console.log('PROOF\n' + out.join('\n'));
