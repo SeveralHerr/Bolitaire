@@ -1,0 +1,102 @@
+// The swirling WebGL background: that it draws, how smoothly, and what it costs.
+// Prints timings for a phone and a tablet with the CPU slowed 4x, like a mid-range Android device.
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { pathToFileURL } from 'node:url';
+import { resolve } from 'node:path';
+import { chromium, devices } from 'playwright';
+
+const URL = pathToFileURL(resolve('index.html')).href;
+let browser;
+
+before(async () => {
+  browser = await chromium.launch({
+    executablePath: process.env.CHROMIUM_PATH,
+    args: ['--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--ignore-gpu-blocklist'],
+  });
+});
+after(async () => { await browser.close(); });
+
+// Records every background draw and every animation frame.
+function hook() {
+  window.__bg = { draws: [], frames: [], gl: null };
+  const draw = WebGLRenderingContext.prototype.drawArrays;
+  WebGLRenderingContext.prototype.drawArrays = function (...a) {
+    window.__bg.gl = this; window.__bg.draws.push(performance.now()); return draw.apply(this, a);
+  };
+  const tick = t => { window.__bg.frames.push(t); requestAnimationFrame(tick); };
+  requestAnimationFrame(tick);
+}
+
+async function open(device, { reduced = false } = {}) {
+  const ctx = await browser.newContext({ ...devices[device], reducedMotion: reduced ? 'reduce' : 'no-preference' });
+  await ctx.addInitScript(hook);
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  await page.goto(URL);
+  await page.click('#playBtn');
+  await page.waitForTimeout(1500);
+  return { ctx, page, errors };
+}
+
+const gaps = ts => ts.slice(1).map((t, i) => t - ts[i]);
+const pct = (xs, p) => { const s = [...xs].sort((a, b) => a - b); return s[Math.min(s.length - 1, Math.floor(p * s.length))] ?? 0; };
+const r1 = x => Math.round(x * 10) / 10;
+
+// Measures one window of play: background updates, frame pacing and main-thread work.
+async function measure(page, ms = 3000) {
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+  await cdp.send('Performance.enable');
+  const get = async () => Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map(m => [m.name, m.value]));
+  const t0 = await page.evaluate(() => performance.now());
+  const m0 = await get();
+  await page.waitForTimeout(ms);
+  const m1 = await get();
+  const t1 = await page.evaluate(() => performance.now());
+  const { draws, frames } = await page.evaluate(() => window.__bg);
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+  const sec = (t1 - t0) / 1000;
+  const d = draws.filter(t => t >= t0 && t <= t1), f = frames.filter(t => t >= t0 && t <= t1);
+  const dg = gaps(d), fg = gaps(f);
+  const mean = dg.reduce((a, b) => a + b, 0) / (dg.length || 1);
+  const sd = Math.sqrt(dg.reduce((a, b) => a + (b - mean) ** 2, 0) / (dg.length || 1));
+  const per = k => r1(((m1[k] ?? 0) - (m0[k] ?? 0)) / sec);
+  return {
+    bgUpdatesPerSec: r1(d.length / sec),
+    bgGapMedianMs: r1(pct(dg, .5)), bgGapP95Ms: r1(pct(dg, .95)), bgGapSdMs: r1(sd),
+    framesPerSec: r1(f.length / sec), frameGapP95Ms: r1(pct(fg, .95)), framesOver25ms: fg.filter(g => g > 25).length,
+    mainThreadMsPerSec: r1(((m1.TaskDuration ?? 0) - (m0.TaskDuration ?? 0)) * 1000 / sec),
+    layoutsPerSec: per('LayoutCount'), styleRecalcsPerSec: per('RecalcStyleCount'),
+  };
+}
+
+// Draws the background at a fixed time and hashes the pixels, so two versions can be compared.
+const lookPrint = page => page.evaluate(async () => {
+  const gl = window.__bg.gl; if (!gl) return null;
+  const pr = gl.getParameter(gl.CURRENT_PROGRAM), w = gl.drawingBufferWidth, h = gl.drawingBufferHeight;
+  gl.uniform1f(gl.getUniformLocation(pr, 't'), 37.5);
+  gl.uniform2f(gl.getUniformLocation(pr, 'res'), w, h);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  const px = new Uint8Array(w * h * 4);
+  gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px);
+  const hex = [...new Uint8Array(await crypto.subtle.digest('SHA-256', px))].map(b => b.toString(16).padStart(2, '0')).join('');
+  return `${w}x${h} ${hex.slice(0, 16)}`;
+});
+
+for (const device of ['iPhone 13', 'Galaxy Tab S9 landscape']) {
+  test(`background draws and animates on ${device}`, async t => {
+    const { ctx, page, errors } = await open(device);
+    if (!await page.evaluate(() => window.__bg.gl)) { await ctx.close(); return t.skip('no WebGL in this browser'); }
+    const stats = await measure(page);
+    console.log(`[bg] ${device} idle`, JSON.stringify(stats));
+    // A streak keeps the multiplier bar shrinking every frame.
+    await page.evaluate(() => { mult = 5; lastF = performance.now(); if (typeof kickMult === 'function') kickMult(); });
+    console.log(`[bg] ${device} streak`, JSON.stringify(await measure(page)));
+    console.log(`[bg] ${device} look`, await lookPrint(page));
+    assert.ok(stats.bgUpdatesPerSec > 5, 'background is animating');
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  });
+}
