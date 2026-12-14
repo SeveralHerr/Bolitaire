@@ -40,6 +40,7 @@ async function view(url, w, h, { stage = 'play', saved, bg = true, dsf = 1, moti
   if (stage === 'stuck') await page.evaluate(() => { document.getElementById('stuckOv').hidden = false; });
   if (stage === 'ask') await page.evaluate(() => { document.getElementById('askOv').hidden = false; });
   await page.waitForTimeout(300);
+  await page.evaluate(() => { document.getElementById('time').textContent = '5:00'; });
   return { ctx, page };
 }
 const dump = page => page.evaluate(() => [...document.querySelectorAll('body *')].map(e => { const r = e.getBoundingClientRect(); return [e.tagName, e.id, e.className, r.x, r.y, r.width, r.height].join(','); }).join('\n'));

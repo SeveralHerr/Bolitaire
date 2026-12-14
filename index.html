@@ -80,7 +80,7 @@ h1 span{display:inline-block;animation:wave 2.4s ease-in-out infinite;text-shado
 /* Phone held sideways: the score boxes and buttons move into columns beside the board, so the
    cards get the full height. Only wide, short screens; portrait, 4:3 and desktop keep the rows. */
 @media (min-aspect-ratio:5/3) and (max-height:540px){
-  #app{max-width:1100px;display:grid;grid-template-columns:var(--side) minmax(0,1fr) var(--side);column-gap:4px;--side:clamp(76px,11vw,120px)}
+  #app{max-width:1100px;display:grid;grid-template-columns:var(--side) minmax(0,1fr) var(--side);column-gap:4px;--side:clamp(80px,11vw,120px)}
   header{flex-direction:column;padding:8px 0 12px 8px}
   header .box{display:flex;flex-direction:column;justify-content:center;padding:2px 4px 4px}
   #board{margin:6px 0 4px}
@@ -88,7 +88,7 @@ h1 span{display:inline-block;animation:wave 2.4s ease-in-out infinite;text-shado
   footer button{padding:0 4px;line-height:1}
   .ov{padding:8px}
   .panel{max-height:100%;overflow:auto;padding:14px 16px 14px}
-  .panel h1{font-size:min(74px,13vh)}
+  .panel h1{font-size:min(74px,16vh)}
   .sub{margin-bottom:10px}
   .hint{margin-top:10px}
 }
