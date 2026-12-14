@@ -226,12 +226,15 @@ test('dialog: appears when the last useful move is made, and Undo takes it back'
   assert.equal(await p.locator('#stuckOv').isVisible(), false);
   const deck = await p.locator('.slot').first().boundingBox();
   await p.mouse.click(deck.x + 10, deck.y + 10);
+  await p.waitForTimeout(500); // let 8S finish sliding onto the waste
   const a = await p.locator(`.card[data-c="${C('8', 'S')}"]`).boundingBox();
   const b = await p.locator(`.card[data-c="${C('9', 'H')}"]`).boundingBox();
   await p.mouse.move(a.x + 20, a.y + 20); await p.mouse.down();
   for (let k = 1; k <= 10; k++) await p.mouse.move(a.x + 20 + (b.x - a.x) * k / 10, a.y + 20 + (b.y + 25 - a.y) * k / 10);
   await p.mouse.up();
-  await p.waitForSelector('#stuckOv:not([hidden])');
+  const moved = await p.evaluate(k => JSON.parse(localStorage.getItem(k)).S.t[0].at(-1), KEY);
+  assert.equal(moved, C('8', 'S'), '8S landed on 9H');
+  await p.waitForSelector('#stuckOv:not([hidden])', { timeout: 5000 });
   assert.equal(await p.locator('#stuckUndo').isVisible(), true);
   await p.click('#stuckUndo');
   assert.equal(await p.locator('#stuckOv').isVisible(), false);
