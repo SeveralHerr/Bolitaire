@@ -155,7 +155,6 @@ h1 span{display:inline-block;animation:wave 2.4s ease-in-out infinite;text-shado
     <p class="sub" style="font-size:34px;color:#fff;margin:4px 0 6px">No moves left</p>
     <p class="hint" style="margin:0 0 8px">Nothing you can do will move another card forward in this game.</p>
     <p class="verdict" id="stuckWhy" hidden></p>
-    <p class="hint" id="stuckNote" style="margin:0 0 6px" hidden>The check could see the face-down cards, so the way through may not have been visible to you.</p>
     <div class="row">
       <button id="stuckUndo" style="--c:var(--blue)">Undo</button>
       <button id="stuckRetry" style="--c:var(--green)">Retry</button>
@@ -546,7 +545,6 @@ function showVerdict(){
   const why=$('stuckWhy'),v=S&&S.deck&&(S.verdict||'');
   why.hidden=!S||!S.deck;$('stuckRetry').hidden=why.hidden;
   why.textContent=v?VERDICT[v]:'Checking whether this deal could be won…';
-  $('stuckNote').hidden=v!=='win';
 }
 let stuckDismissed=false;
 function checkStuck(){

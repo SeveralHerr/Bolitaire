@@ -53,7 +53,7 @@ const stored = p => p.evaluate(k => JSON.parse(localStorage.getItem(k)).S, KEY);
 test('a lost game from a winnable deal says so, offers Retry, and keeps the answer after a reload', async () => {
   const { ctx, p, errors } = await open(save(WIN_STUCK, { deck: WIN_DECK }));
   await verdictIs(p, WIN);
-  assert.equal(await p.locator('#stuckNote').isVisible(), true, 'explains the check could see face-down cards');
+  assert.equal(await p.locator('#stuckOv').innerText().then(t => t.includes('face-down')), false, 'no note about the face-down cards');
   assert.equal(await p.locator('#stuckRetry').isVisible(), true);
   assert.equal(await p.locator('#stuckNew').isVisible(), true);
   assert.equal(await p.evaluate(() => window.__bolitaire.job.via), 'worker', 'the check ran off the main thread');
@@ -89,7 +89,6 @@ test('Retry keeps Draw 1 for a Draw 1 deal, and New game deals something else', 
   const start = deal(deadDeck(), 1);
   const { ctx, p } = await open(save(start, { deck: deadDeck(), moves: 0, score: 0 }));
   await verdictIs(p, LOSE, 5000);
-  assert.equal(await p.locator('#stuckNote').isVisible(), false);
   await p.click('#stuckRetry');
   await p.waitForSelector('#stuckOv:not([hidden])', { timeout: 5000 }); // the same dead deal, stuck again
   let S = await stored(p);
@@ -116,7 +115,6 @@ test('when the check runs out of time it says so, and the game keeps running mea
   const stuck = deal(deadDeck(), 1);
   const { ctx, p } = await open(save(stuck, { deck: HARD_DECK }), { solveMs: 3000 });
   assert.equal(await p.textContent('#stuckWhy'), 'Checking whether this deal could be won…');
-  assert.equal(await p.locator('#stuckNote').isVisible(), false);
   // the page stays responsive while the check runs: no timer is held up for long
   const worst = await p.evaluate(() => new Promise(done => {
     let last = performance.now(), worst = 0; const end = last + 1000;
@@ -135,7 +133,6 @@ test('an older saved game without its deal shows no verdict and no Retry', async
   const { ctx, p } = await open(save(st));
   assert.equal(await p.locator('#stuckWhy').isVisible(), false);
   assert.equal(await p.locator('#stuckRetry').isVisible(), false);
-  assert.equal(await p.locator('#stuckNote').isVisible(), false);
   assert.equal(await p.locator('#stuckNew').isVisible(), true);
   await ctx.close();
 });

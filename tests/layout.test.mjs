@@ -134,7 +134,7 @@ test('the start, win and no-moves panels fit on a short landscape screen', async
     await page.evaluate(() => {
       document.getElementById('winOv').hidden = true;
       document.getElementById('stuckWhy').textContent = 'This deal could have been won.';
-      for (const id of ['stuckWhy', 'stuckNote', 'stuckUndo', 'stuckRetry', 'stuckOv']) document.getElementById(id).hidden = false;
+      for (const id of ['stuckWhy', 'stuckUndo', 'stuckRetry', 'stuckOv']) document.getElementById(id).hidden = false;
     });
     assert.ok(await inView('#stuckOv .panel'), `no-moves panel at ${w}x${h}`);
     for (const id of ['#stuckUndo', '#stuckRetry', '#stuckNew']) assert.ok(await inView(id), `${id} at ${w}x${h}`);
