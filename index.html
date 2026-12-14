@@ -71,6 +71,7 @@ h1 span{display:inline-block;animation:wave 2.4s ease-in-out infinite;text-shado
 .sub{margin:0 0 18px;color:#ffd36b;font-size:25px}
 .panel button{width:100%;margin-top:10px;font-size:27px;min-height:52px}
 .row{display:flex;gap:8px}
+.rec{display:block;font-size:15px;line-height:1;margin-top:-2px;color:#e6ffe9}
 .stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:6px 0 8px}
 .stats div{background:rgba(0,0,0,.25);border-radius:8px;padding:6px 2px}
 .stats small{display:block;font-size:16px;color:#b9c6c4}.stats b{font-size:29px;font-weight:400}
@@ -101,9 +102,11 @@ h1 span{display:inline-block;animation:wave 2.4s ease-in-out infinite;text-shado
     <p class="sub">Klondike</p>
     <button id="playBtn" style="--c:var(--blue)">Play</button>
     <div class="row">
-      <button id="d1" style="--c:var(--green)">Draw 1</button>
-      <button id="d3" style="--c:#4b5d62">Draw 3</button>
+      <button id="d1" style="--c:#4b5d62">Draw 1</button>
+      <button id="d3" style="--c:var(--green)">Draw 3<span class="rec">Recommended</span></button>
     </div>
+    <button id="installBtn" style="--c:var(--orange)" hidden>Install app</button>
+    <p class="hint" id="iosHint" hidden>To install, tap Share, then Add to Home Screen.</p>
     <p class="hint">Drag cards to move them. Tap the deck to draw.</p>
   </div>
 </div>
@@ -141,7 +144,7 @@ const KEY='klondike-swirl-v1';
 const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 let S=null, hist=[], mult=1, lastF=-1e9, busy=false, G={}, drag=null, autoing=false;
-let prefs={music:true,draw:1},resumed=false;
+let prefs={music:true,draw:3},resumed=false;
 
 /* ---------- title letters ---------- */
 const wave=(el,txt)=>{el.innerHTML=[...txt].map((ch,i)=>`<span style="animation-delay:${i*.12}s">${ch===" "?"\u00a0":ch}</span>`).join('')};
@@ -520,6 +523,23 @@ function play(step,t){
 /* ---------- install as an app ---------- */
 if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost')){
   addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
+}
+{
+  // Chrome and Edge offer an install prompt; iPhone Safari only installs from its Share menu.
+  const standalone=matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
+  const ios=/iPhone|iPad|iPod/.test(navigator.userAgent)&&!window.MSStream;
+  let deferred=null;
+  addEventListener('beforeinstallprompt',e=>{e.preventDefault();deferred=e;if(!standalone)$('installBtn').hidden=false});
+  addEventListener('appinstalled',()=>{deferred=null;$('installBtn').hidden=true;$('iosHint').hidden=true});
+  if(ios&&!standalone&&location.protocol==='https:')$('installBtn').hidden=false;
+  $('installBtn').onclick=async()=>{
+    initAudio();sfx.draw();
+    if(deferred){
+      deferred.prompt();
+      try{const r=await deferred.userChoice;if(r&&r.outcome==='accepted')$('installBtn').hidden=true}catch(_){}
+      deferred=null;
+    }else if(ios){$('iosHint').hidden=false}
+  };
 }
 
 /* ---------- boot ---------- */

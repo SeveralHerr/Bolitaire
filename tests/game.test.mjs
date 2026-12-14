@@ -45,7 +45,7 @@ test('deals a valid Klondike layout', async () => {
 });
 
 test('tapping a card does not move it; tapping the deck draws', async () => {
-  const { ctx, page, state } = await open();
+  const { ctx, page, state } = await open('#d1');
   for (const id of await page.$$eval('.card.up', es => es.map(e => e.dataset.c))) {
     const b = await page.locator(`.card[data-c="${id}"]`).boundingBox();
     await page.mouse.click(b.x + b.width / 2, b.y + 8);
@@ -117,5 +117,30 @@ test('auto-completes and shows the win screen', async () => {
   await drag(page, { x: q.x + 20, y: q.y + 40 }, { x: f.x + 20, y: f.y + 30 });
   await page.waitForFunction(() => !document.getElementById('winOv').hidden, null, { timeout: 15000 });
   assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('Draw 3 is the recommended default for new players', async () => {
+  const { ctx, page, state } = await open();
+  assert.equal((await state()).draw, 3);
+  assert.match(await page.textContent('#d3'), /Recommended/);
+  await ctx.close();
+});
+
+test('install button appears when the browser offers install and uses its prompt', async () => {
+  const ctx = await browser.newContext({ ...devices['Pixel 7'] });
+  const page = await ctx.newPage();
+  await page.goto(URL);
+  assert.equal(await page.locator('#installBtn').isVisible(), false);
+  await page.evaluate(() => {
+    const e = new Event('beforeinstallprompt', { cancelable: true });
+    e.prompt = () => { window.__prompted = true; };
+    e.userChoice = Promise.resolve({ outcome: 'accepted' });
+    window.dispatchEvent(e);
+  });
+  assert.equal(await page.locator('#installBtn').isVisible(), true);
+  await page.click('#installBtn');
+  assert.equal(await page.evaluate(() => window.__prompted), true);
+  await page.waitForFunction(() => document.getElementById('installBtn').hidden);
   await ctx.close();
 });
