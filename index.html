@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <title>Bolitaire</title>
-<meta name="claude:search" content="Bolitaire, a Klondike solitaire card game for phones and desktops. Drag cards to build foundations from ace to king, with undo, draw one or draw three, scoring with a streak multiplier, auto-complete and a warning when no moves are left. It has a retro pixel-art casino look with a swirling red and blue paint background, CRT scanlines, chunky cards and a synth soundtrack.">
+<meta name="claude:search" content="Bolitaire, a Klondike solitaire card game for phones and desktops. Drag cards, or double tap them, to build foundations from ace to king, with undo, draw one or draw three, scoring with a streak multiplier, auto-complete and a warning when no moves are left. It has a retro pixel-art casino look with a swirling red and blue paint background, CRT scanlines, chunky cards and a synth soundtrack.">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -108,7 +108,7 @@ h1 span{display:inline-block;animation:wave 2.4s ease-in-out infinite;text-shado
     </div>
     <button id="installBtn" style="--c:var(--orange)" hidden>Install app</button>
     <p class="hint" id="iosHint" hidden>To install, tap Share, then Add to Home Screen.</p>
-    <p class="hint">Drag cards to move them. Tap the deck to draw.</p>
+    <p class="hint">Drag cards to move them. Double tap a card to send it to the top piles. Tap the deck to draw.</p>
   </div>
 </div>
 <div class="ov" id="winOv" hidden>
@@ -154,7 +154,7 @@ const suit=c=>c/13|0, rank=c=>c%13+1, isRed=c=>suit(c)===1||suit(c)===2;
 const KEY='klondike-swirl-v1';
 const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-let S=null, hist=[], mult=1, lastF=-1e9, busy=false, G={}, drag=null, autoing=false;
+let S=null, hist=[], mult=1, lastF=-1e9, busy=false, G={}, drag=null, autoing=false, lastTap=null;
 let prefs={music:true,draw:3},resumed=false;
 
 /* ---------- title letters ---------- */
@@ -349,7 +349,7 @@ function closeStuck(){$('stuckOv').hidden=true}
 window.__bolitaire={canProgress};
 function undo(){
   if(!hist.length||busy)return;
-  const d=JSON.parse(hist.pop());Object.assign(S,d);mult=1;stuckDismissed=false;closeStuck();sfx.draw();render();save();
+  const d=JSON.parse(hist.pop());Object.assign(S,d);mult=1;lastTap=null;stuckDismissed=false;closeStuck();sfx.draw();render();save();
 }
 function maybeAuto(){
   if(autoing||S.won||S.s.length||S.w.length)return;
@@ -387,7 +387,7 @@ function cascade(){
   requestAnimationFrame(tick);
 }
 function newGame(){
-  busy=false;autoing=false;hist=[];mult=1;stuckDismissed=false;closeStuck();
+  busy=false;autoing=false;hist=[];mult=1;lastTap=null;stuckDismissed=false;closeStuck();
   S=freshState(prefs.draw);save();$('winOv').hidden=true;$('askOv').hidden=true;
   // start all cards at the deck, then deal out
   els.forEach(e=>{e.classList.add('drag');e.classList.remove('up');e.style.transform=`translate(${G.col(0)}px,${G.top}px)`;e._x=e._y=null});
@@ -424,7 +424,7 @@ board.addEventListener('pointermove',e=>{
 function endDrag(e){
   if(!drag||e.pointerId!==drag.id)return;
   const d=drag;drag=null;
-  if(!d.on)return;
+  if(!d.on){tap(d,e);return}
   d.cards.forEach(c=>els[c].classList.remove('drag'));void board.offsetWidth;
   const c0=d.cards[0],r={x:d.base[0].x+d.dx,y:d.base[0].y+d.dy};
   const ov=(x,y,h)=>Math.max(0,Math.min(r.x+G.cw,x+G.cw)-Math.max(r.x,x))*Math.max(0,Math.min(r.y+G.ch,y+h)-Math.max(r.y,y));
@@ -437,6 +437,18 @@ function endDrag(e){
   }
   if(best)move(d.loc,best);else{render();if(Math.hypot(d.dx,d.dy)>30)sfx.bad()}
 }
+// Double tap (or double click) sends a card up to a foundation. A single tap still does
+// nothing, so the first tap never starts anything the second can't finish.
+function tap(d,e){
+  const c=d.cards[0],now=performance.now(),t=lastTap;
+  lastTap={c,now,x:e.clientX,y:e.clientY,m:S.moves};
+  if(!t||t.c!==c||t.m!==S.moves||now-t.now>400||Math.hypot(e.clientX-t.x,e.clientY-t.y)>30)return;
+  lastTap=null;
+  if(d.loc.p==='f')return;
+  if(d.cards.length===1)for(let i=0;i<4;i++)if(canF(c,i)){move(d.loc,{p:'f',i});return}
+  nope(c);
+}
+function nope(c){const e=els[c];e.classList.remove('shake');void e.offsetWidth;e.classList.add('shake');setTimeout(()=>e.classList.remove('shake'),340);sfx.bad()}
 board.addEventListener('pointerup',endDrag);
 board.addEventListener('pointercancel',e=>{if(drag&&e.pointerId===drag.id){drag.cards.forEach(c=>els[c].classList.remove('drag'));drag=null;render()}});
 

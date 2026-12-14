@@ -14,6 +14,8 @@ Klondike solitaire with a pixel-art, CRT-style look, a synth soundtrack and real
 
 Play at **[severalherr.github.io/Bolitaire](https://severalherr.github.io/Bolitaire/)**.
 
+Drag cards to move them, or double tap a card (double click with a mouse) to send it straight to a foundation pile at the top.
+
 To install it as an app, open that link and:
 
 - **Android (Chrome):** tap the menu, then **Install app**.
