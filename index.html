@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <title>Bolitaire</title>
-<meta name="claude:search" content="Bolitaire, a Klondike solitaire card game for phones and desktops. Drag cards, or double tap them, to build foundations from ace to king, with undo, draw one or draw three, scoring with a streak multiplier, auto-complete and a warning when no moves are left. It has a retro pixel-art casino look with a swirling red and blue paint background, CRT scanlines, chunky cards and a synth soundtrack.">
+<meta name="claude:search" content="Bolitaire, a Klondike solitaire card game for phones and desktops. Drag cards, or double tap them, to build foundations from ace to king, with undo, draw one or draw three, scoring with a streak multiplier, auto-complete, and a warning when no moves are left that says whether the deal could have been won and offers to retry it. It has a retro pixel-art casino look with a swirling red and blue paint background, CRT scanlines, chunky cards and a synth soundtrack.">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -77,6 +77,8 @@ h1 span{display:inline-block;animation:wave 2.4s ease-in-out infinite;text-shado
 .stats div{background:rgba(0,0,0,.25);border-radius:8px;padding:6px 2px}
 .stats small{display:block;font-size:16px;color:#b9c6c4}.stats b{font-size:29px;font-weight:400}
 .hint{font-size:17px;color:#9fb0ae;margin:14px 0 0}
+.verdict{font-size:24px;line-height:1.05;color:#ffd36b;margin:4px 0 6px}
+.verdict[hidden],.hint[hidden]{display:none}
 /* Phone held sideways: the score boxes and buttons move into columns beside the board, so the
    cards get the full height. Only wide, short screens; portrait, 4:3 and desktop keep the rows. */
 @media (min-aspect-ratio:5/3) and (max-height:540px){
@@ -87,7 +89,7 @@ h1 span{display:inline-block;animation:wave 2.4s ease-in-out infinite;text-shado
   footer{flex-direction:column;gap:9px;padding:8px 8px 13px 0}
   footer button{padding:0 4px;line-height:1}
   .ov{padding:8px}
-  .panel{max-height:100%;overflow:auto;padding:14px 16px 14px}
+  .panel{max-height:100%;overflow:auto;padding:14px 16px 14px;width:min(480px,100%)}
   .panel h1{font-size:min(74px,16vh)}
   .sub{margin-bottom:10px}
   .hint{margin-top:10px}
@@ -152,10 +154,13 @@ h1 span{display:inline-block;animation:wave 2.4s ease-in-out infinite;text-shado
   <div class="panel">
     <p class="sub" style="font-size:34px;color:#fff;margin:4px 0 6px">No moves left</p>
     <p class="hint" style="margin:0 0 8px">Nothing you can do will move another card forward in this game.</p>
+    <p class="verdict" id="stuckWhy" hidden></p>
+    <p class="hint" id="stuckNote" style="margin:0 0 6px" hidden>The check could see the face-down cards, so the way through may not have been visible to you.</p>
     <div class="row">
       <button id="stuckUndo" style="--c:var(--blue)">Undo</button>
-      <button id="stuckNew" style="--c:var(--orange)">New game</button>
+      <button id="stuckRetry" style="--c:var(--green)">Retry</button>
     </div>
+    <button id="stuckNew" style="--c:var(--orange)">New game</button>
   </div>
 </div>
 <div id="crt"></div>
@@ -192,9 +197,10 @@ els.forEach(e=>board.appendChild(e));
 
 /* ---------- state ---------- */
 function shuffle(a){for(let i=a.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[a[i],a[j]]=[a[j],a[i]]}return a}
-function freshState(draw){
-  const d=shuffle([...Array(52).keys()]);
-  const st={t:[[],[],[],[],[],[],[]],f:[[],[],[],[]],s:[],w:[],up:Array(52).fill(false),score:0,moves:0,time:0,won:false,draw:draw||1,wf:0,sc:[]};
+// The shuffled deck is kept with the game, so the same deal can be played again.
+function freshState(draw,deck){
+  const d=deck?deck.slice():shuffle([...Array(52).keys()]);
+  const st={t:[[],[],[],[],[],[],[]],f:[[],[],[],[]],s:[],w:[],up:Array(52).fill(false),score:0,moves:0,time:0,won:false,draw:draw||1,wf:0,sc:[],deck:d.slice()};
   for(let i=0;i<7;i++)for(let j=0;j<=i;j++){const c=d.pop();st.t[i].push(c);st.up[c]=j===i}
   st.s=d;return st;
 }
@@ -358,14 +364,198 @@ function canProgress(st,limit=30000){
   }
   return false;
 }
+/* ---------- could this deal be won? ----------
+   A full-knowledge Klondike solver: it sees every card, face down or not, and searches
+   every position reachable under this game's rules (Draw 1 or Draw 3, unlimited passes
+   through the deck, cards may come back down off the foundations). "win" comes with a
+   real line of play; "lose" means the whole reachable game was searched; "unknown" means
+   it ran out of time or memory first. Self-contained so it can run in a Web Worker. */
+function solveKlondike(p,o){
+  o=o||{};
+  const t0=Date.now(),maxMs=o.ms==null?3000:o.ms,maxNodes=o.nodes||3000000,keep=!!o.path;
+  const R=c=>c%13+1,U=c=>c/13|0,red=c=>{const s=c/13|0;return s===1||s===2};
+  const D=p.draw===3?3:1,prune=o.prune!==false;
+  const st={c:p.t.map(x=>x.slice()),d:p.t.map(x=>{let k=0;while(k<x.length&&!p.up[x[k]])k++;return x.length&&k===x.length?k-1:k}),
+    f:[0,0,0,0],q:[...p.w,...p.s.slice().reverse()],m:p.w.length,p:null,mv:null};
+  p.f.forEach(x=>{if(x.length)st.f[U(x[0])]=x.length});
+  const onto=(s,j,c)=>{const x=s.c[j];if(!x.length)return R(c)===13;const t=x[x.length-1];return red(t)!==red(c)&&R(c)===R(t)-1};
+  const fits=(s,c)=>s.f[U(c)]===R(c)-1;
+  // Safe to send home: nothing still out could ever need this card as a place to build on.
+  const safe=(s,c)=>{const r=R(c),u=U(c);if(!fits(s,c))return false;if(r<=2)return true;
+    const o1=red(c)?0:1,o2=red(c)?3:2,same=u===0?3:u===3?0:u===1?2:1;
+    return s.f[o1]>=r-1&&s.f[o2]>=r-1&&s.f[same]>=r-2};
+  const flipFix=(s,i)=>{const n=s.c[i].length;if(n&&s.d[i]>=n)s.d[i]=n-1};
+  const kid=(s,mv)=>({c:s.c.slice(),d:s.d.slice(),f:s.f.slice(),q:s.q,m:s.m,n:-1,nc:-1,p:keep?s:null,mv:keep?[mv]:null});
+  function auto(s){
+    for(let again=true;again;){again=false;
+      for(let i=0;i<7;i++){const x=s.c[i];if(!x.length)continue;const c=x[x.length-1];
+        if(safe(s,c)){s.c[i]=x.slice(0,-1);flipFix(s,i);s.f[U(c)]++;if(keep)s.mv.push({c,to:'f'});again=true}}
+      if(D===1)for(let k=0;k<s.q.length;k++){const c=s.q[k];
+        if(safe(s,c)){s.q=s.q.slice(0,k).concat(s.q.slice(k+1));s.m=k;s.f[U(c)]++;if(keep)s.mv.push({c,from:'s',to:'f'});again=true;break}}
+    }
+    if(s.n>=0&&s.nc>=0&&s.c[s.n][s.c[s.n].length-1]!==s.nc)s.n=-1;
+    return s;
+  }
+  // Waste tops the player can reach by drawing (and turning the waste over), with where each sits.
+  function stockOpts(s){
+    const n=s.q.length,out=[];if(!n)return out;
+    if(D===1){for(let k=0;k<n;k++)out.push(k);return out}
+    const seen=new Set();let m=s.m;
+    while(!seen.has(m)){seen.add(m);if(m>0)out.push(m-1);m=m===n?0:Math.min(m+3,n)}
+    return out;
+  }
+  // Position key. Columns can be in any order, and Draw 1's deck order never matters because
+  // every deck card can always be reached. Column and deck arrays are never changed once
+  // made, so their pieces of the key are cached on them.
+  const ch=v=>String.fromCharCode(v);
+  const colK=(x,d)=>{const k=x._k;if(k!==undefined&&x._d===d)return k;x._d=d;return x._k=ch(65+d)+String.fromCharCode(...x.map(v=>v+48))};
+  const deckK=q=>q._k!==undefined?q._k:(q._k=D===1?String.fromCharCode(...q.map(v=>v+48).sort((a,b)=>a-b)):String.fromCharCode(...q.map(v=>v+48)));
+  function key(s){
+    const cols=[];for(let i=0;i<7;i++)cols.push(colK(s.c[i],s.d[i]));
+    cols.sort();
+    let k=cols.join(',')+ch(65+s.f[0])+ch(65+s.f[1])+ch(65+s.f[2])+ch(65+s.f[3])+'/'+deckK(s.q);
+    if(D===3){const n=s.q.length;k+=ch(48+(s.m%3===0||s.m===n?0:s.m))}
+    return k;
+  }
+  // A quick proof that a position is lost: work out which cards could ever move, be
+  // uncovered or get home, allowing anything that isn't ruled out. If some card can never
+  // get home, no line of play wins. Every rule only lists what must happen first, so this
+  // never calls a winnable position lost.
+  const MV=new Uint8Array(52),EX=new Uint8Array(52),FD=new Uint8Array(52),COL=new Int8Array(52),POS=new Int8Array(52);
+  function hopeless(s){
+    MV.fill(0);EX.fill(0);FD.fill(0);COL.fill(-1);
+    for(let u=0;u<4;u++)for(let r=0;r<s.f[u];r++)FD[u*13+r]=1;
+    for(let i=0;i<7;i++){const x=s.c[i];for(let k=0;k<x.length;k++){COL[x[k]]=i;POS[x[k]]=k}}
+    let emptyOk=s.c.some(x=>!x.length);
+    // cards that must have moved before card y (in column i at k) can be uncovered
+    const clear=y=>{const x=s.c[COL[y]],k=POS[y],d=s.d[COL[y]];const top=k>=d?k+1:d;for(let j=k+1;j<=top&&j<x.length;j++)if(!MV[x[j]])return false;return true};
+    const par=(y,a)=>{const r=y%13;if(r===12)return false;const p1=red(y)?r+1:13+r+1,p2=red(y)?39+r+1:26+r+1;return a[p1]||a[p2]};
+    for(let ch=true;ch;){ch=false;
+      for(let y=0;y<52;y++){
+        const inF=FD[y]&&(y%13)<s.f[U(y)];
+        const reach=COL[y]<0?true:(POS[y]>=s.d[COL[y]]||clear(y));    // stock, foundation, or uncovered
+        if(!MV[y]&&reach&&((!inF&&(y%13===0||FD[y-1]))||par(y,EX)||(y%13===12&&emptyOk))){MV[y]=1;ch=true}
+        if(!EX[y]&&(MV[y]||(COL[y]>=0&&clear(y)))){EX[y]=1;ch=true}
+        if(!FD[y]&&(y%13===0||FD[y-1])&&(MV[y]||COL[y]<0||clear(y))){FD[y]=1;ch=true}
+      }
+      if(!emptyOk)for(let i=0;i<7;i++)if(MV[s.c[i][0]]){emptyOk=true;ch=true;break}
+    }
+    for(let y=0;y<52;y++)if(!FD[y])return true;
+    return false;
+  }
+  const won=s=>s.f[0]===13&&s.f[1]===13&&s.f[2]===13&&s.f[3]===13;
+  // With the deck gone and every card face up, the cards can always just be played home.
+  const done=s=>won(s)||(!s.q.length&&s.d.every(v=>v===0));
+  // Some moves only set something up: taking a card off a foundation, Draw 1 deck cards
+  // put on a column, splitting a run to uncover a face-up card, and emptying a column.
+  // Done any earlier than needed they never help, so after one of them the next move must
+  // either use it (build on the card just placed, play or move the card just uncovered,
+  // put a king in the empty column) or be another set-up move. s.n is the column waiting
+  // to be used and s.nc the card there (-1 for an empty column).
+  function children(s){
+    const A=[],B=[],C=[],E=[],F=[],G=[],H=[];
+    let empty=-1;for(let j=0;j<7;j++)if(!s.c[j].length){empty=j;break}
+    const ok=(i,j,setup)=>setup||s.n<0||(s.nc<0?j>=0&&!s.c[j].length:i===s.n||j===s.n);
+    const dests=c=>{const r=[];for(let j=0;j<7;j++){if(!s.c[j].length){if(j===empty&&R(c)===13)r.push(j)}else if(onto(s,j,c))r.push(j)}return r};
+    for(let i=0;i<7;i++){const x=s.c[i];if(!x.length)continue;
+      const c=x[x.length-1];
+      if(fits(s,c)&&ok(i,-1)){const y=kid(s,{c,to:'f'});y.c[i]=x.slice(0,-1);flipFix(y,i);y.f[U(c)]++;A.push(y)}
+      for(let k=s.d[i];k<x.length;k++){const b=x[k];
+        if(k===0&&R(b)===13)continue; // king already at the bottom of a column
+        const reveal=k===s.d[i]&&k>0;
+        for(const j of dests(b)){if(j===i||!ok(i,j,!reveal))continue;
+          const y=kid(s,{c:b,to:'t',j});y.c[i]=x.slice(0,k);y.c[j]=s.c[j].concat(x.slice(k));flipFix(y,i);
+          if(reveal){y._w=k;B.push(y)}
+          else if(k===0){y.n=i;C.push(y)}           // emptied a column
+          else{y.n=i;y.nc=x[k-1];G.push(y)}}}      // uncovered a face-up card
+    }
+    for(const k of stockOpts(s)){const c=s.q[k];
+      const nq=s.q.slice(0,k).concat(s.q.slice(k+1));
+      if(fits(s,c)&&ok(-2,-1)){const y=kid(s,{c,from:'s',to:'f'});y.q=nq;y.m=k;y.f[U(c)]++;E.push(y)}
+      for(const j of dests(c)){if(!ok(-2,j,D===1))continue;
+        const y=kid(s,{c,from:'s',to:'t',j});y.q=nq;y.m=k;y.c[j]=s.c[j].concat([c]);
+        if(D===1){y.n=j;y.nc=c}F.push(y)}           // Draw 3: taking a card changes the deck, so it counts
+    }
+    for(let u=0;u<4;u++){if(!s.f[u])continue;const c=u*13+s.f[u]-1;
+      if(safe({f:s.f.map((v,i)=>i===u?v-1:v)},c))continue; // nothing could ever need it back
+      for(const j of dests(c)){
+        const y=kid(s,{c,from:'f',to:'t',j});y.f[u]--;y.c[j]=s.c[j].concat([c]);y.n=j;y.nc=c;H.push(y)}}
+    // uncovering face-down cards first, deepest column first
+    B.sort((a,b)=>b._w-a._w);
+    return [...A,...B,...E,...F,...C,...G,...H];
+  }
+  const path=s=>{const out=[];for(;s;s=s.p)if(s.mv)out.unshift(...s.mv);return out};
+  const res=(result,s)=>{const r={result,nodes:n,ms:Date.now()-t0};if(keep&&s)r.path=path(s);return r};
+  st.n=-1;st.nc=-1;st.mv=keep?[]:null;auto(st);
+  let n=0;
+  if(done(st))return res('win',st);
+  // Positions already reached, stored as two 32-bit hashes of the key: 8 bytes each instead
+  // of a string, so millions fit in memory. (A false match is about a one in 10^12 chance.)
+  let cap=1<<16,size=0,H=new Int32Array(cap*2);
+  const hk=k=>{let a=0x811c9dc5|0,b=0x01000193;for(let i=0;i<k.length;i++){const v=k.charCodeAt(i);a=Math.imul(a^v,16777619);b=Math.imul(b+v,0x5bd1e995);b^=b>>>15}
+    a^=a>>>13;a=Math.imul(a,0x85ebca6b);a^=a>>>16;b=Math.imul(b^b>>>13,0xc2b2ae35);b^=b>>>16;return[a|1,b]};
+  function add(k){const[a,b]=hk(k);let i=(a>>>0)&(cap-1);
+    while(H[i*2]){if(H[i*2]===a&&H[i*2+1]===b)return false;i=(i+1)&(cap-1)}
+    H[i*2]=a;H[i*2+1]=b;
+    if(++size*2>cap){const old=H,oc=cap;cap*=2;H=new Int32Array(cap*2);
+      for(let j=0;j<oc;j++){const x=old[j*2];if(!x)continue;let p=(x>>>0)&(cap-1);while(H[p*2])p=(p+1)&(cap-1);H[p*2]=x;H[p*2+1]=old[j*2+1]}}
+    return true}
+  const has=k=>{const[a,b]=hk(k);let i=(a>>>0)&(cap-1);while(H[i*2]){if(H[i*2]===a&&H[i*2+1]===b)return true;i=(i+1)&(cap-1)}return false};
+  if(prune&&hopeless(st))return res('lose');
+  add(key(st));const todo=[st];
+  while(todo.length){
+    if((++n&255)===0&&Date.now()-t0>maxMs)return res('unknown');
+    if(size>maxNodes)return res('unknown');
+    // the quick proof is checked whenever a card has just been turned over
+    const s=todo.pop();if(prune&&s._w&&hopeless(s))continue;const kids=children(s);
+    for(let i=kids.length-1;i>=0;i--){const y=auto(kids[i]);
+      if(done(y))return res('win',y);
+      // a position already seen with no strings attached covers the same one with a pending move
+      let k=key(y);
+      if(y.n>=0){if(has(k))continue;k+='!'+ch(65+y.n)+ch(48+y.nc)}
+      if(add(k))todo.push(y)}
+  }
+  return res('lose');
+}
+let SOLVE_MS=+window.BOLITAIRE_SOLVE_MS||12000,job=null; // the global lets tests shorten the check
+const dealKey=st=>st&&st.deck?st.draw+':'+st.deck.join(','):'';
+// Works out in the background, from the moment a deal starts, whether it can be won,
+// so the answer is usually ready by the time the player runs out of moves.
+function startSolve(){
+  if(!S||!S.deck||S.won||S.verdict)return;
+  const k=dealKey(S);if(job&&job.k===k)return;
+  stopSolve();
+  const j=job={k,result:null,via:null},p=freshState(S.draw,S.deck);
+  const finish=r=>{
+    if(job!==j||j.result)return;
+    j.result=r.result;j.ms=r.ms;j.nodes=r.nodes;clearTimeout(j.guard);if(j.w)j.w.terminate();if(j.url)URL.revokeObjectURL(j.url);j.w=null;
+    if(S&&dealKey(S)===k){S.verdict=r.result;save()}
+    showVerdict();
+  };
+  try{
+    j.url=URL.createObjectURL(new Blob([solveKlondike+';onmessage=e=>postMessage(solveKlondike(e.data.p,e.data.o))'],{type:'text/javascript'}));
+    const w=j.w=new Worker(j.url);j.via='worker';
+    w.onmessage=e=>finish(e.data);w.onerror=e=>{e.preventDefault&&e.preventDefault();finish({result:'unknown'})};
+    w.postMessage({p,o:{ms:SOLVE_MS,nodes:2000000}});
+    j.guard=setTimeout(()=>finish({result:'unknown'}),SOLVE_MS+3000);
+  }catch(e){j.via='page';finish(solveKlondike(p,{ms:Math.min(SOLVE_MS,400)}))} // no workers: a short check here
+}
+function stopSolve(){if(!job)return;clearTimeout(job.guard);if(job.w)job.w.terminate();if(job.url)URL.revokeObjectURL(job.url);job=null}
+const VERDICT={win:'This deal was possible to win.',lose:"This deal couldn't be won, however it was played.",unknown:"Couldn't work out in time whether this deal could be won."};
+function showVerdict(){
+  const why=$('stuckWhy'),v=S&&S.deck&&(S.verdict||'');
+  why.hidden=!S||!S.deck;$('stuckRetry').hidden=why.hidden;
+  why.textContent=v?VERDICT[v]:'Checking whether this deal could be won…';
+  $('stuckNote').hidden=v!=='win';
+}
 let stuckDismissed=false;
 function checkStuck(){
   if(!S||S.won||autoing||stuckDismissed||!$('title').hidden||!$('askOv').hidden)return;
   if(canProgress(S))return;
-  $('stuckUndo').hidden=!hist.length;$('stuckOv').hidden=false;sfx.bad();
+  $('stuckUndo').hidden=!hist.length;showVerdict();$('stuckOv').hidden=false;sfx.bad();startSolve();
 }
 function closeStuck(){$('stuckOv').hidden=true}
-window.__bolitaire={canProgress};
+window.__bolitaire={canProgress,solveKlondike,get job(){return job},set solveMs(v){SOLVE_MS=v}};
 function undo(){
   if(!hist.length||busy)return;
   const d=JSON.parse(hist.pop());Object.assign(S,d);mult=1;lastTap=null;stuckDismissed=false;closeStuck();sfx.draw();render();save();
@@ -405,9 +595,11 @@ function cascade(){
   };
   requestAnimationFrame(tick);
 }
-function newGame(){
+function newGame(deck){
   busy=false;autoing=false;hist=[];mult=1;lastTap=null;stuckDismissed=false;closeStuck();
-  S=freshState(prefs.draw);save();$('winOv').hidden=true;$('askOv').hidden=true;
+  const old=S;S=freshState(prefs.draw,deck);
+  if(deck&&old&&dealKey(old)===dealKey(S)&&old.verdict)S.verdict=old.verdict;
+  save();$('winOv').hidden=true;$('askOv').hidden=true;startSolve();
   // start all cards at the deck, then deal out
   els.forEach(e=>{e.classList.add('drag');e.classList.remove('up');e.style.transform=`translate(${G.col(0)}px,${G.top}px)`;e._x=e._y=null});
   void board.offsetWidth;
@@ -415,7 +607,7 @@ function newGame(){
   S.t.forEach(t=>t.forEach(c=>els[c].style.transitionDelay=(n++*0.03)+'s'));
   els.forEach(e=>e.classList.remove('drag'));
   render();sfx.deal();
-  setTimeout(()=>els.forEach(e=>e.style.transitionDelay=''),1400);
+  setTimeout(()=>{els.forEach(e=>e.style.transitionDelay='');checkStuck()},1400); // a deal can be dead from the start
 }
 
 /* ---------- input ---------- */
@@ -473,6 +665,8 @@ board.addEventListener('pointercancel',e=>{if(drag&&e.pointerId===drag.id){drag.
 
 $('stuckUndo').onclick=()=>undo();
 $('stuckNew').onclick=()=>newGame();
+// Retry: the same deal from the start, in the same draw mode.
+$('stuckRetry').onclick=()=>{if(!S.deck)return;prefs.draw=S.draw;pickDraw(S.draw);newGame(S.deck)};
 $('stuckOv').addEventListener('pointerdown',e=>{if(e.target.id==='stuckOv'){stuckDismissed=true;closeStuck()}});
 let askFn=null;
 const inPlay=()=>S&&S.moves>0&&!S.won&&!busy;
@@ -688,7 +882,7 @@ if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostnam
 /* ---------- boot ---------- */
 load();
 geo();
-if(S&&!S.won){resumed=true;prefs.draw=S.draw;render()}
+if(S&&!S.won){resumed=true;prefs.draw=S.draw;render();startSolve()}
 else{S=freshState(prefs.draw);render()}
 pickDraw(prefs.draw);
 }

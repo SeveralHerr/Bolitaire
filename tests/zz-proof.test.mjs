@@ -38,7 +38,7 @@ async function view(url, w, h, { stage = 'play', saved, bg = true, dsf = 1, moti
   if (!bg) await page.addStyleTag({ content: '#bg{visibility:hidden!important}' });
   if (stage !== 'title') { await page.click('#playBtn'); await page.waitForTimeout(2600); }
   if (stage === 'win') await page.evaluate(() => { document.getElementById('winOv').hidden = false; });
-  if (stage === 'stuck') await page.evaluate(() => { document.getElementById('stuckOv').hidden = false; });
+  if (stage === 'stuck') await page.evaluate(() => { const w = document.getElementById('stuckWhy'); if (w) w.textContent = 'This deal could have been won.'; for (const id of ['stuckWhy', 'stuckNote', 'stuckUndo', 'stuckRetry', 'stuckOv']) { const e = document.getElementById(id); if (e) e.hidden = false; } });
   if (stage === 'ask') await page.evaluate(() => { document.getElementById('askOv').hidden = false; });
   await page.waitForTimeout(300);
   await page.evaluate(() => { document.getElementById('time').textContent = '5:00'; });

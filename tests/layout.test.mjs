@@ -130,8 +130,14 @@ test('the start, win and no-moves panels fit on a short landscape screen', async
     await play(page);
     await page.evaluate(() => { document.getElementById('winOv').hidden = false; });
     assert.ok(await inView('#winOv .panel') && await inView('#againBtn'), `win panel at ${w}x${h}`);
-    await page.evaluate(() => { document.getElementById('winOv').hidden = true; document.getElementById('stuckOv').hidden = false; });
-    assert.ok(await inView('#stuckOv .panel') && await inView('#stuckNew'), `no-moves panel at ${w}x${h}`);
+    // the loss panel with everything it can show: the verdict, the note and all three buttons
+    await page.evaluate(() => {
+      document.getElementById('winOv').hidden = true;
+      document.getElementById('stuckWhy').textContent = 'This deal could have been won.';
+      for (const id of ['stuckWhy', 'stuckNote', 'stuckUndo', 'stuckRetry', 'stuckOv']) document.getElementById(id).hidden = false;
+    });
+    assert.ok(await inView('#stuckOv .panel'), `no-moves panel at ${w}x${h}`);
+    for (const id of ['#stuckUndo', '#stuckRetry', '#stuckNew']) assert.ok(await inView(id), `${id} at ${w}x${h}`);
     await ctx.close();
   }
 });
