@@ -10,8 +10,7 @@ Klondike solitaire with a pixel-art, CRT-style look and a synth soundtrack. The 
 </p>
 
 <p>
-  <img src="docs/gameplay.gif" width="420" alt="Dragging cards and building a streak">
-  <img src="docs/win.gif" width="420" alt="Auto-complete and the win screen">
+  <img src="docs/gameplay.gif" width="848" alt="Dragging cards and building a streak">
 </p>
 
 ## Play

@@ -24,13 +24,6 @@ function midGame() {
   [...f.flat(), ...waste].forEach(c => (up[c] = true));
   return { t, f, s: rest, w: waste, wf: 3, up, sc: f.flat(), draw: 3, score: 185, moves: 42, time: 194, won: false };
 }
-function nearWin() {
-  const f = [0, 1, 2, 3].map(s => [...Array(11).keys()].map(r => s * 13 + r));
-  const t = [[], [], [], [], [], [], []];
-  for (let s = 0; s < 4; s++) t[s] = [s * 13 + 12, s * 13 + 11];
-  return { t, f, s: [], w: [], wf: 0, up: Array(52).fill(true), sc: f.flat(), draw: 3, score: 1240, moves: 131, time: 402, won: false };
-}
-
 const browser = await chromium.launch();
 const tmp = await mkdtemp(join(tmpdir(), 'bolitaire-media-'));
 
@@ -91,17 +84,6 @@ async function gif(ctx, p, name, start) {
   await drag(p, await box(p, '.card[data-c="16"]'), await box(p, '.slot >> nth=3')); await p.waitForTimeout(900);
   const s = await box(p, '.slot >> nth=0'); await p.mouse.click(s.x, s.y); await p.waitForTimeout(1200);
   await gif(ctx, p, 'gameplay.gif', start);
-}
-
-// Win GIF: last move, auto-complete, bouncing cards, win screen.
-{
-  const { ctx, p, t0 } = await page({ state: nearWin(), video: true }); p._t0 = t0;
-  await p.click('#playBtn'); await p.waitForTimeout(500);
-  const start = Date.now();
-  await drag(p, await box(p, '.card[data-c="11"]'), await box(p, '.slot >> nth=2'));
-  await p.waitForFunction(() => !document.getElementById('winOv').hidden, null, { timeout: 20000 });
-  await p.waitForTimeout(1500);
-  await gif(ctx, p, 'win.gif', start);
 }
 
 await browser.close();
