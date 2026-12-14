@@ -5,17 +5,19 @@
 Klondike solitaire with a pixel-art, CRT-style look and a synth soundtrack. The whole game is one HTML file.
 
 <p>
-  <img src="docs/title.png" width="420" alt="Title screen">
-  <img src="docs/game.png" width="420" alt="A game in progress">
-</p>
-
-<p>
   <a href="docs/gameplay.mp4"><img src="docs/gameplay.gif" width="848" alt="Dragging cards and building a streak"></a>
 </p>
 
 ## Play
 
-Open `index.html` in a browser, or download the latest release.
+Play at **https://severalherr.github.io/Bolitaire/**.
+
+To install it as an app, open that link and:
+
+- **Android (Chrome):** tap the menu, then **Install app**.
+- **iPhone (Safari):** tap **Share**, then **Add to Home Screen**.
+
+Once installed it works offline. You can also download the game from the latest release and open it in a browser.
 
 ## Develop
 
@@ -24,7 +26,8 @@ npm ci
 npx playwright install chromium
 npm test        # browser tests
 npm run build   # writes dist/
-npm run media   # regenerates docs/ screenshots and GIFs (needs ffmpeg)
+npm run media   # regenerates the gameplay GIF and MP4 in docs/ (needs ffmpeg)
+npm run icons   # regenerates the app icons in icons/
 ```
 
 To make a release, bump `version` in `package.json` and push to `main` (or push a tag such as `v1.0.1`).

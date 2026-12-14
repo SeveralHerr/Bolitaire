@@ -1,4 +1,4 @@
-// Regenerates the README screenshots and GIFs in docs/. Needs ffmpeg on PATH.
+// Regenerates the README gameplay GIF and MP4 in docs/. Needs ffmpeg on PATH.
 import { chromium } from 'playwright';
 import { execFileSync } from 'node:child_process';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
@@ -69,19 +69,6 @@ async function record(p, name, act) {
     'fps=12,scale=640:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=128:stats_mode=diff[p];[b][p]paletteuse=dither=none:diff_mode=rectangle',
     `docs/${name}.gif`]);
   console.log(`docs/${name}.mp4 docs/${name}.gif (${frames.length} frames)`);
-}
-
-// Screenshots
-{
-  const { ctx, p } = await page({});
-  await p.screenshot({ path: 'docs/title.png' }); console.log('docs/title.png');
-  await ctx.close();
-}
-{
-  const { ctx, p } = await page({ state: midGame() });
-  await p.click('#playBtn'); await p.waitForTimeout(600);
-  await p.screenshot({ path: 'docs/game.png' }); console.log('docs/game.png');
-  await ctx.close();
 }
 
 // Gameplay clip: stack drag, two foundation plays building a streak, a draw.
