@@ -144,3 +144,38 @@ test('install button appears when the browser offers install and uses its prompt
   await page.waitForFunction(() => document.getElementById('installBtn').hidden);
   await ctx.close();
 });
+
+test('card sounds decode and play once audio starts', async () => {
+  const ctx = await browser.newContext();
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  // Watch the page's audio from outside, since the game keeps its code private.
+  await page.addInitScript(() => {
+    window.__snd = { decoded: 0, failed: 0, played: [] };
+    const AC = window.AudioContext;
+    window.AudioContext = class extends AC { constructor(...a) { super(...a); window.__snd.ctx = this; } };
+    const dec = BaseAudioContext.prototype.decodeAudioData;
+    BaseAudioContext.prototype.decodeAudioData = function (b, ok, err) {
+      return dec.call(this, b, d => { window.__snd.decoded++; ok && ok(d); }, e => { window.__snd.failed++; err && err(e); });
+    };
+    const start = AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start = function (...a) {
+      if (this.buffer && this.buffer.duration !== 1) window.__snd.played.push(this.buffer.duration); // 1 s is the synth noise buffer
+      return start.apply(this, a);
+    };
+  });
+  await page.goto(URL);
+  await page.click('#playBtn');
+  await page.waitForFunction(() => window.__snd.decoded + window.__snd.failed === 7, null, { timeout: 5000 });
+  assert.equal(await page.evaluate(() => window.__snd.failed), 0);
+  await page.waitForTimeout(1600);
+  assert.equal(await page.evaluate(() => window.__snd.ctx.state), 'running');
+  const before = await page.evaluate(() => window.__snd.played.length);
+  const s = await stockSlot(page);
+  await page.mouse.click(s.x + 10, s.y + 10);
+  await page.waitForTimeout(200);
+  assert.ok(await page.evaluate(() => window.__snd.played.length) > before, 'drawing a card plays a card sound');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});

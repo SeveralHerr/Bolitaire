@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/SeveralHerr/bolitaire/actions/workflows/ci.yml/badge.svg)](https://github.com/SeveralHerr/bolitaire/actions/workflows/ci.yml)
 
-Klondike solitaire with a pixel-art, CRT-style look and a synth soundtrack. The whole game is one HTML file.
+Klondike solitaire with a pixel-art, CRT-style look, a synth soundtrack and real card sounds. The whole game is one HTML file.
 
 **[Play Bolitaire in your browser](https://severalherr.github.io/Bolitaire/)**
 
@@ -33,3 +33,7 @@ npm run icons   # regenerates the app icons in icons/
 ```
 
 To make a release, bump `version` in `package.json` and push to `main` (or push a tag such as `v1.0.1`).
+
+## Credits
+
+Card and chip sounds come from [Casino Audio](https://kenney.nl/assets/casino-audio) by Kenney ([kenney.nl](https://kenney.nl)), released under [CC0](https://creativecommons.org/publicdomain/zero/1.0/). They're trimmed, saved as mono MP3 and embedded in `index.html`. The music and the other sound effects are synthesized in the browser.
