@@ -16,7 +16,7 @@ Play at **[severalherr.github.io/Bolitaire](https://severalherr.github.io/Bolita
 
 Drag cards to move them, or double tap a card (double click with a mouse) to send it straight to a foundation pile at the top.
 
-If you run out of moves, the game tells you whether that deal could have been won (it checks every card, including the face-down ones) and lets you retry the same deal from the start.
+If you run out of moves, the game tells you whether that deal could have been won (it checks every card, including the face-down ones) and lets you replay the same deal from the start.
 
 To install it as an app, open that link and:
 

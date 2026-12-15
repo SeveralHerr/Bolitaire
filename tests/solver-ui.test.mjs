@@ -1,4 +1,4 @@
-// The "no moves left" screen: whether the deal could have been won, and Retry.
+// The "no moves left" screen: whether the deal could have been won, and Replay this deal.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { pathToFileURL } from 'node:url';
@@ -35,9 +35,9 @@ function deadDeck() {
 // A Draw 1 deal the solver can't settle within a few seconds.
 const HARD_DECK = [7, 39, 49, 47, 2, 30, 32, 1, 23, 44, 48, 22, 14, 36, 17, 41, 13, 20, 31, 38, 45, 33, 37, 15, 21, 19, 51, 25, 28, 42, 8, 10, 29, 35, 18, 40, 26, 9, 4, 50, 11, 5, 46, 24, 27, 43, 3, 34, 12, 16, 6, 0];
 
-async function open(S, { solveMs } = {}) {
-  const ctx = await browser.newContext({ ...devices['iPhone 13'] });
-  if (solveMs) await ctx.addInitScript(ms => { window.BOLITAIRE_SOLVE_MS = ms; }, solveMs);
+async function open(S, { solveMs, deepMs, device = 'iPhone 13' } = {}) {
+  const ctx = await browser.newContext({ ...devices[device] });
+  await ctx.addInitScript(([a, b]) => { if (a) window.BOLITAIRE_SOLVE_MS = a; if (b) window.BOLITAIRE_DEEP_MS = b; }, [solveMs, deepMs]);
   const p = await ctx.newPage();
   const errors = []; p.on('pageerror', e => errors.push(e.message));
   await p.goto(URL);
@@ -110,10 +110,10 @@ test('a deal that could never be won says so', async () => {
   await ctx.close();
 });
 
-test('when the check runs out of time it says so, and the game keeps running meanwhile', async () => {
-  // A stuck position, labelled with a deal that takes the solver far longer than 3 s.
+test('when both checks run out of time it says so, and the game keeps running meanwhile', async () => {
+  // A stuck position, labelled with a deal that takes the solver far longer than 2 s + 3 s.
   const stuck = deal(deadDeck(), 1);
-  const { ctx, p } = await open(save(stuck, { deck: HARD_DECK }), { solveMs: 3000 });
+  const { ctx, p } = await open(save(stuck, { deck: HARD_DECK }), { solveMs: 2000, deepMs: 3000 });
   assert.equal(await p.textContent('#stuckWhy'), 'Checking whether this deal could be won…');
   // the page stays responsive while the check runs: no timer is held up for long
   const worst = await p.evaluate(() => new Promise(done => {
@@ -122,10 +122,43 @@ test('when the check runs out of time it says so, and the game keeps running mea
     setTimeout(tick, 0);
   }));
   assert.ok(worst < 150, `main thread blocked for ${worst} ms`);
+  // the quick check gives up, and the longer one starts while the screen still says it's checking
+  await p.waitForFunction(() => window.__bolitaire.job && window.__bolitaire.job.deep, null, { timeout: 6000 });
+  assert.equal(await p.textContent('#stuckWhy'), 'Checking whether this deal could be won…');
   await verdictIs(p, UNKNOWN, 8000);
-  assert.equal((await stored(p)).verdict, 'unknown');
+  const S = await stored(p);
+  assert.equal(S.verdict, 'unknown'); assert.equal(S.deep, 1);
   assert.equal(await p.locator('#stuckRetry').isVisible(), true);
   await ctx.close();
+});
+
+test('if the quick check could not decide, a longer one runs once the player is stuck', async () => {
+  const { ctx, p, errors } = await open(save(WIN_STUCK, { deck: WIN_DECK, verdict: 'unknown' }));
+  await verdictIs(p, WIN);
+  assert.equal(await p.evaluate(() => window.__bolitaire.job.deep), true);
+  const S = await stored(p);
+  assert.equal(S.verdict, 'win'); assert.equal(S.deep, 1);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('once the longer check has given up it is not run again', async () => {
+  const { ctx, p } = await open(save(WIN_STUCK, { deck: WIN_DECK, verdict: 'unknown', deep: 1 }));
+  assert.equal(await p.textContent('#stuckWhy'), UNKNOWN);
+  assert.equal(await p.evaluate(() => window.__bolitaire.job), null);
+  await ctx.close();
+});
+
+test('the replay button says it replays this deal, on one line, even on a small phone', async () => {
+  for (const device of ['iPhone SE', 'iPhone 13', 'Pixel 7']) {
+    const { ctx, p } = await open(save(WIN_STUCK, { deck: WIN_DECK, verdict: 'win' }), { device });
+    assert.equal((await p.textContent('#stuckRetry')).trim(), 'Replay this deal');
+    const fit = await p.evaluate(() => { const b = document.getElementById('stuckRetry'), r = b.getBoundingClientRect(), o = document.getElementById('stuckNew').getBoundingClientRect();
+      return { h: r.height, newH: o.height, over: b.scrollWidth > b.clientWidth, inView: r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth }; });
+    assert.ok(!fit.over && fit.h <= fit.newH + 1, `${device}: label wraps or spills (${JSON.stringify(fit)})`);
+    assert.ok(fit.inView, `${device}: button off screen`);
+    await ctx.close();
+  }
 });
 
 test('an older saved game without its deal shows no verdict and no Retry', async () => {

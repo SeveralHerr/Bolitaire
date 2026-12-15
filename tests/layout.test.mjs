@@ -130,7 +130,7 @@ test('the start, win and no-moves panels fit on a short landscape screen', async
     await play(page);
     await page.evaluate(() => { document.getElementById('winOv').hidden = false; });
     assert.ok(await inView('#winOv .panel') && await inView('#againBtn'), `win panel at ${w}x${h}`);
-    // the loss panel with everything it can show: the verdict, the note and all three buttons
+    // the loss panel with everything it can show: the verdict and all three buttons
     await page.evaluate(() => {
       document.getElementById('winOv').hidden = true;
       document.getElementById('stuckWhy').textContent = 'This deal could have been won.';

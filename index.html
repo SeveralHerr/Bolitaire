@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <title>Bolitaire</title>
-<meta name="claude:search" content="Bolitaire, a Klondike solitaire card game for phones and desktops. Drag cards, or double tap them, to build foundations from ace to king, with undo, draw one or draw three, scoring with a streak multiplier, auto-complete, and a warning when no moves are left that says whether the deal could have been won and offers to retry it. It has a retro pixel-art casino look with a swirling red and blue paint background, CRT scanlines, chunky cards and a synth soundtrack.">
+<meta name="claude:search" content="Bolitaire, a Klondike solitaire card game for phones and desktops. Drag cards, or double tap them, to build foundations from ace to king, with undo, draw one or draw three, scoring with a streak multiplier, auto-complete, and a warning when no moves are left that says whether the deal could have been won and offers to replay the same deal. It has a retro pixel-art casino look with a swirling red and blue paint background, CRT scanlines, chunky cards and a synth soundtrack.">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -155,11 +155,11 @@ h1 span{display:inline-block;animation:wave 2.4s ease-in-out infinite;text-shado
     <p class="sub" style="font-size:34px;color:#fff;margin:4px 0 6px">No moves left</p>
     <p class="hint" style="margin:0 0 8px">Nothing you can do will move another card forward in this game.</p>
     <p class="verdict" id="stuckWhy" hidden></p>
+    <button id="stuckRetry" style="--c:var(--green)">Replay this deal</button>
     <div class="row">
       <button id="stuckUndo" style="--c:var(--blue)">Undo</button>
-      <button id="stuckRetry" style="--c:var(--green)">Retry</button>
+      <button id="stuckNew" style="--c:var(--orange)">New game</button>
     </div>
-    <button id="stuckNew" style="--c:var(--orange)">New game</button>
   </div>
 </div>
 <div id="crt"></div>
@@ -516,47 +516,51 @@ function solveKlondike(p,o){
   }
   return res('lose');
 }
-let SOLVE_MS=+window.BOLITAIRE_SOLVE_MS||12000,job=null; // the global lets tests shorten the check
+// the globals let tests shorten the checks
+let SOLVE_MS=+window.BOLITAIRE_SOLVE_MS||12000,DEEP_MS=+window.BOLITAIRE_DEEP_MS||60000,job=null;
 const dealKey=st=>st&&st.deck?st.draw+':'+st.deck.join(','):'';
 // Works out in the background, from the moment a deal starts, whether it can be won,
-// so the answer is usually ready by the time the player runs out of moves.
-function startSolve(){
-  if(!S||!S.deck||S.won||S.verdict)return;
-  const k=dealKey(S);if(job&&job.k===k)return;
+// so the answer is usually ready by the time the player runs out of moves. If that quick
+// check can't settle it, a longer one runs once the player is actually stuck.
+function startSolve(deep){
+  if(!S||!S.deck||S.won)return;
+  if(S.verdict&&(S.verdict!=='unknown'||S.deep||!deep))return;
+  const k=dealKey(S);if(job&&job.k===k&&!job.result)return; // this deal is already being checked
   stopSolve();
-  const j=job={k,result:null,via:null},p=freshState(S.draw,S.deck);
+  const ms=deep?DEEP_MS:SOLVE_MS,j=job={k,deep:!!deep,result:null,via:null},p=freshState(S.draw,S.deck);
   const finish=r=>{
     if(job!==j||j.result)return;
     j.result=r.result;j.ms=r.ms;j.nodes=r.nodes;clearTimeout(j.guard);if(j.w)j.w.terminate();if(j.url)URL.revokeObjectURL(j.url);j.w=null;
-    if(S&&dealKey(S)===k){S.verdict=r.result;save()}
+    if(S&&dealKey(S)===k){S.verdict=r.result;if(j.deep)S.deep=1;save()}
     showVerdict();
+    if(r.result==='unknown'&&!j.deep&&!$('stuckOv').hidden){startSolve(true);showVerdict()}
   };
   try{
     j.url=URL.createObjectURL(new Blob([solveKlondike+';onmessage=e=>postMessage(solveKlondike(e.data.p,e.data.o))'],{type:'text/javascript'}));
     const w=j.w=new Worker(j.url);j.via='worker';
     w.onmessage=e=>finish(e.data);w.onerror=e=>{e.preventDefault&&e.preventDefault();finish({result:'unknown'})};
-    w.postMessage({p,o:{ms:SOLVE_MS,nodes:2000000}});
-    j.guard=setTimeout(()=>finish({result:'unknown'}),SOLVE_MS+3000);
-  }catch(e){j.via='page';finish(solveKlondike(p,{ms:Math.min(SOLVE_MS,400)}))} // no workers: a short check here
+    w.postMessage({p,o:{ms,nodes:deep?4000000:2000000}}); // about 100 MB at most for the longer check
+    j.guard=setTimeout(()=>finish({result:'unknown'}),ms+3000);
+  }catch(e){j.via='page';j.deep=true;finish(solveKlondike(p,{ms:Math.min(ms,400)}))} // no workers: a short check here
 }
 function stopSolve(){if(!job)return;clearTimeout(job.guard);if(job.w)job.w.terminate();if(job.url)URL.revokeObjectURL(job.url);job=null}
 const VERDICT={win:'This deal was possible to win.',lose:"This deal couldn't be won, however it was played.",unknown:"Couldn't work out in time whether this deal could be won."};
 function showVerdict(){
-  const why=$('stuckWhy'),v=S&&S.deck&&(S.verdict||'');
+  const why=$('stuckWhy'),v=S&&S.deck&&(S.verdict||''),busy=job&&!job.result&&job.k===dealKey(S);
   why.hidden=!S||!S.deck;$('stuckRetry').hidden=why.hidden;
-  why.textContent=v?VERDICT[v]:'Checking whether this deal could be won…';
+  why.textContent=v&&!busy?VERDICT[v]:'Checking whether this deal could be won…';
 }
 let stuckDismissed=false;
 function checkStuck(){
   if(!S||S.won||autoing||stuckDismissed||!$('title').hidden||!$('askOv').hidden)return;
   if(canProgress(S))return;
-  $('stuckUndo').hidden=!hist.length;showVerdict();$('stuckOv').hidden=false;sfx.bad();startSolve();
+  $('stuckUndo').hidden=!hist.length;startSolve(true);showVerdict();$('stuckOv').hidden=false;sfx.bad();
 }
 function closeStuck(){$('stuckOv').hidden=true}
-window.__bolitaire={canProgress,solveKlondike,get job(){return job},set solveMs(v){SOLVE_MS=v}};
+window.__bolitaire={canProgress,solveKlondike,get job(){return job},set solveMs(v){SOLVE_MS=v},set deepMs(v){DEEP_MS=v}};
 function undo(){
   if(!hist.length||busy)return;
-  const d=JSON.parse(hist.pop());Object.assign(S,d);mult=1;lastTap=null;stuckDismissed=false;closeStuck();sfx.draw();render();save();
+  const d=JSON.parse(hist.pop()),v=S.verdict,dp=S.deep;Object.assign(S,d);if(v){S.verdict=v;S.deep=dp}mult=1;lastTap=null;stuckDismissed=false;closeStuck();sfx.draw();render();save();
 }
 function maybeAuto(){
   if(autoing||S.won||S.s.length||S.w.length)return;
@@ -596,7 +600,7 @@ function cascade(){
 function newGame(deck){
   busy=false;autoing=false;hist=[];mult=1;lastTap=null;stuckDismissed=false;closeStuck();
   const old=S;S=freshState(prefs.draw,deck);
-  if(deck&&old&&dealKey(old)===dealKey(S)&&old.verdict)S.verdict=old.verdict;
+  if(deck&&old&&dealKey(old)===dealKey(S)&&old.verdict){S.verdict=old.verdict;S.deep=old.deep}
   save();$('winOv').hidden=true;$('askOv').hidden=true;startSolve();
   // start all cards at the deck, then deal out
   els.forEach(e=>{e.classList.add('drag');e.classList.remove('up');e.style.transform=`translate(${G.col(0)}px,${G.top}px)`;e._x=e._y=null});
