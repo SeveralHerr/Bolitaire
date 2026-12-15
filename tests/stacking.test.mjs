@@ -22,7 +22,6 @@ async function open() {
   const page = await ctx.newPage();
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
-  page.on('console', m => { if (m.text().startsWith('DBG')) console.log(m.text()); });
   await page.goto(URL);
   await page.click('#d3');
   await page.click('#playBtn');
@@ -59,35 +58,40 @@ async function open() {
   return { ctx, page, errors, spot, record, stop, drawStock };
 }
 
-test('Draw 3: playing the top waste card right after a draw keeps the fan in order', async () => {
+test('Draw 3: tapping the stock twice quickly never shows a drawn card behind the stock', async () => {
   const g = await open();
-  // Taps sent from the page, so the double tap lands a set time after the draw.
-  const log = await g.page.evaluate(([D, F]) => new Promise(done => {
-    const tap = c => {
-      const e = document.querySelector(`.card[data-c="${c}"]`), b = document.getElementById('board').getBoundingClientRect();
-      const o = { bubbles: true, pointerId: 1, isPrimary: true, clientX: b.left + e._x + e.offsetWidth * .85, clientY: b.top + e._y + e.offsetHeight / 2 };
-      e.dispatchEvent(new PointerEvent('pointerdown', o)); e.dispatchEvent(new PointerEvent('pointerup', o));
+  // Taps sent from the page, so the second draw lands a set time after the first.
+  const log = await g.page.evaluate(() => new Promise(done => {
+    const stock = document.querySelector('.slot');
+    const tap = () => {
+      const r = stock.getBoundingClientRect(), o = { bubbles: true, pointerId: 1, isPrimary: true, clientX: r.x + r.width / 2, clientY: r.y + r.height / 2 };
+      stock.dispatchEvent(new PointerEvent('pointerdown', o)); stock.dispatchEvent(new PointerEvent('pointerup', o));
     };
-    const log = [], t0 = performance.now();
+    const cards = [...document.querySelectorAll('.card')], log = [], t0 = performance.now();
+    let second = null;
     const tick = () => {
-      log.push({ t: performance.now() - t0, z: [...document.querySelectorAll('.card')].map(e => +e.style.zIndex) });
-      if (performance.now() - t0 < 800) requestAnimationFrame(tick); else done(log);
+      log.push({ t: performance.now() - t0, second, z: cards.map(e => +e.style.zIndex), r: cards.map(e => e.getBoundingClientRect().toJSON()), s: stock.getBoundingClientRect().toJSON() });
+      if (performance.now() - t0 < 700) requestAnimationFrame(tick); else done(log);
     };
-    tap(D);                                            // draw: D, E, F land on top of A, B, C
-    setTimeout(() => { console.log('DBG tapping', (performance.now() - t0).toFixed(0)); tap(F); tap(F); }, 150);        // double tap sends the ace of hearts up while they land
+    tap();                                             // first draw: D, E, F leave the stock
+    setTimeout(() => { second = performance.now() - t0; tap(); }, 60); // second draw while they're still on the way
     tick();
-  }), [D, F]);
-  { let prev = '';
-    for (const { t, z } of log) { const f = [A, B, C, D, E, F].map(c => z[c]).join(','); if (f !== prev) console.log('DBG', t.toFixed(0), f); prev = f; }
-    console.log('DBG frames', log.length, log.slice(0, 15).map(s => s.t.toFixed(0)).join(' ')); }
+  }));
   const S = await g.page.evaluate(k => JSON.parse(localStorage.getItem(k)).S, KEY);
-  assert.deepEqual(S.w.slice(-5), [A, B, C, D, E], 'the waste holds A to E');
-  assert.ok(S.f.some(f => f.length === 1 && f[0] === F), 'the ace went up');
-  for (const { t, z } of log) {
-    const fan = [A, B, C, D, E].map(c => z[c]);
-    for (let i = 1; i < fan.length; i++)
-      assert.ok(fan[i] > fan[i - 1], `at ${t.toFixed(0)} ms the waste stacks out of order: ${fan.join(', ')}`);
+  assert.deepEqual(S.w.slice(3, 6), [D, E, F], 'both draws happened');
+  assert.equal(S.w.length, 9);
+  const over = (a, b) => Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left)) * Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top));
+  let checked = 0;
+  for (const { t, second, z, r, s } of log) {
+    if (second == null) continue;
+    const top = Math.max(...S.s.map(c => z[c]));      // the stock's top card
+    for (const c of S.w) {
+      if (over(r[c], s) < 1) continue;
+      checked++;
+      assert.ok(z[c] > top, `at ${t.toFixed(0)} ms card ${c}, on its way out of the stock, is behind it (${z[c]} under ${top})`);
+    }
   }
+  assert.ok(checked > 0, 'some drawn card was still over the stock after the second tap');
   assert.deepEqual(g.errors, []);
   await g.ctx.close();
 });
