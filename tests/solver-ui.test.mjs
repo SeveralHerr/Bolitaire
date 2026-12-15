@@ -9,7 +9,7 @@ import { deal } from './klondike-ref.mjs';
 const URL = pathToFileURL(resolve('index.html')).href;
 const KEY = 'klondike-swirl-v1';
 const WIN = 'This deal was possible to win.';
-const LOSE = "This deal couldn't be won, however it was played.";
+const LOSE = "This deal couldn't be won.";
 const UNKNOWN = "Couldn't work out in time whether this deal could be won.";
 let browser;
 

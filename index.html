@@ -562,7 +562,7 @@ function startSolve(deep){
   }catch(e){j.via='page';j.deep=true;finish(solveKlondike(p,{ms:Math.min(ms,400)}))} // no workers: a short check here
 }
 function stopSolve(){if(!job)return;clearTimeout(job.guard);if(job.w)job.w.terminate();if(job.url)URL.revokeObjectURL(job.url);job=null}
-const VERDICT={win:'This deal was possible to win.',lose:"This deal couldn't be won, however it was played.",unknown:"Couldn't work out in time whether this deal could be won."};
+const VERDICT={win:'This deal was possible to win.',lose:"This deal couldn't be won.",unknown:"Couldn't work out in time whether this deal could be won."};
 function showVerdict(){
   const why=$('stuckWhy'),v=S&&S.deck&&(S.verdict||''),busy=job&&!job.result&&job.k===dealKey(S);
   why.hidden=!S||!S.deck;$('stuckRetry').hidden=why.hidden;
