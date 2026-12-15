@@ -1,6 +1,6 @@
 {
   "name": "bolitaire",
-  "version": "1.6.1",
+  "version": "1.6.2",
   "private": true,
   "description": "Klondike solitaire with a pixel/CRT look and a synth soundtrack, in one HTML file.",
   "type": "module",
