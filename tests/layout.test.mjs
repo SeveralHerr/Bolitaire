@@ -59,7 +59,7 @@ for (const [w, h] of LANDSCAPE) {
       const r = await rect(page, id);
       assert.ok(r.x >= 0 && r.y >= 0 && r.r <= w && r.b <= h, `${id} is on screen`);
     }
-    for (const id of ['#newBtn', '#undoBtn', '#drawBtn', '#musBtn']) {
+    for (const id of ['#newBtn', '#undoBtn', '#drawBtn', '#optBtn']) {
       const r = await rect(page, id);
       assert.ok(r.w >= 70 && r.h >= 44, `${id} is a comfortable tap target (${r.w}x${r.h})`);
       assert.ok(r.x >= 0 && r.y >= 0 && r.r <= w && r.b + 5 <= h, `${id} is fully on screen`);
