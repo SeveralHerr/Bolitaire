@@ -22,6 +22,7 @@ async function open() {
   const page = await ctx.newPage();
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
+  page.on('console', m => { if (m.text().startsWith('DBG')) console.log(m.text()); });
   await page.goto(URL);
   await page.click('#d3');
   await page.click('#playBtn');
@@ -73,9 +74,12 @@ test('Draw 3: playing the top waste card right after a draw keeps the fan in ord
       if (performance.now() - t0 < 800) requestAnimationFrame(tick); else done(log);
     };
     tap(D);                                            // draw: D, E, F land on top of A, B, C
-    setTimeout(() => { tap(F); tap(F); }, 150);        // double tap sends the ace of hearts up while they land
+    setTimeout(() => { console.log('DBG tapping', (performance.now() - t0).toFixed(0)); tap(F); tap(F); }, 150);        // double tap sends the ace of hearts up while they land
     tick();
   }), [D, F]);
+  { let prev = '';
+    for (const { t, z } of log) { const f = [A, B, C, D, E, F].map(c => z[c]).join(','); if (f !== prev) console.log('DBG', t.toFixed(0), f); prev = f; }
+    console.log('DBG frames', log.length, log.slice(0, 15).map(s => s.t.toFixed(0)).join(' ')); }
   const S = await g.page.evaluate(k => JSON.parse(localStorage.getItem(k)).S, KEY);
   assert.deepEqual(S.w.slice(-5), [A, B, C, D, E], 'the waste holds A to E');
   assert.ok(S.f.some(f => f.length === 1 && f[0] === F), 'the ace went up');
