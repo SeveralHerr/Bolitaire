@@ -58,23 +58,40 @@ async function open() {
   return { ctx, page, errors, spot, record, stop, drawStock };
 }
 
-test('Draw 3: playing the top waste card right after a draw keeps the fan in order', async () => {
+test('Draw 3: tapping the stock twice quickly never shows a drawn card behind the stock', async () => {
   const g = await open();
-  await g.drawStock();
-  await g.record();
-  await g.page.waitForTimeout(200);                 // F has about landed; the drawn cards are still raised
-  const p = await g.spot(F, 0.85);                  // the part of F no other card covers
-  await g.page.mouse.dblclick(p.x, p.y);            // double click sends the ace of hearts up
-  await g.page.waitForTimeout(600);
-  const log = await g.stop();
+  // Taps sent from the page, so the second draw lands a set time after the first.
+  const log = await g.page.evaluate(() => new Promise(done => {
+    const stock = document.querySelector('.slot');
+    const tap = () => {
+      const r = stock.getBoundingClientRect(), o = { bubbles: true, pointerId: 1, isPrimary: true, clientX: r.x + r.width / 2, clientY: r.y + r.height / 2 };
+      stock.dispatchEvent(new PointerEvent('pointerdown', o)); stock.dispatchEvent(new PointerEvent('pointerup', o));
+    };
+    const cards = [...document.querySelectorAll('.card')], log = [], t0 = performance.now();
+    let second = null;
+    const tick = () => {
+      log.push({ t: performance.now() - t0, second, z: cards.map(e => +e.style.zIndex), r: cards.map(e => e.getBoundingClientRect().toJSON()), s: stock.getBoundingClientRect().toJSON() });
+      if (performance.now() - t0 < 700) requestAnimationFrame(tick); else done(log);
+    };
+    tap();                                             // first draw: D, E, F leave the stock
+    setTimeout(() => { second = performance.now() - t0; tap(); }, 60); // second draw while they're still on the way
+    tick();
+  }));
   const S = await g.page.evaluate(k => JSON.parse(localStorage.getItem(k)).S, KEY);
-  assert.deepEqual(S.w.slice(-5), [A, B, C, D, E], 'the waste holds A to E');
-  assert.ok(S.f.some(f => f.length === 1 && f[0] === F), 'the ace went up');
-  for (const { t, z } of log) {
-    const fan = [A, B, C, D, E].map(c => z[c]);
-    for (let i = 1; i < fan.length; i++)
-      assert.ok(fan[i] > fan[i - 1], `at ${(t - log[0].t).toFixed(0)} ms the waste stacks out of order: ${fan.join(', ')}`);
+  assert.deepEqual(S.w.slice(3, 6), [D, E, F], 'both draws happened');
+  assert.equal(S.w.length, 9);
+  const over = (a, b) => Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left)) * Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top));
+  let checked = 0;
+  for (const { t, second, z, r, s } of log) {
+    if (second == null) continue;
+    const top = Math.max(...S.s.map(c => z[c]));      // the stock's top card
+    for (const c of S.w) {
+      if (over(r[c], s) < 1) continue;
+      checked++;
+      assert.ok(z[c] > top, `at ${t.toFixed(0)} ms card ${c}, on its way out of the stock, is behind it (${z[c]} under ${top})`);
+    }
   }
+  assert.ok(checked > 0, 'some drawn card was still over the stock after the second tap');
   assert.deepEqual(g.errors, []);
   await g.ctx.close();
 });
@@ -91,15 +108,16 @@ test('Draw 3: a card picked up right after a draw stays on top while dragged, an
   for (let k = 1; k <= 6; k++) await g.page.mouse.move(from.x + (to.x - from.x - 60) * k / 6, from.y + (to.y - from.y) * k / 6);
   await g.record();
   await g.page.waitForTimeout(450);                 // hold past the time the drawn cards settle
+  const upAt = await g.page.evaluate(() => performance.now());
   await g.page.mouse.up();                          // nowhere it can go, so it flies back to the waste
   await g.page.waitForTimeout(120);
   const log = await g.stop();
-  const up = log.findIndex(s => s.z[F] < 1000);
-  assert.ok(up > 0, 'the drop shows in the log');
-  for (const { t, z } of log.slice(0, up))
-    assert.ok(z[F] >= 1000, `at ${(t - log[0].t).toFixed(0)} ms the dragged card sank to ${z[F]}`);
-  for (const { t, z } of log.slice(up))
-    assert.ok(z[F] > tab, `at ${(t - log[0].t).toFixed(0)} ms the returning card is at ${z[F]}, under the board's cards (${tab})`);
+  const held = log.filter(s => s.t < upAt), back = log.filter(s => s.t > upAt + 20);
+  assert.ok(held.length > 5 && back.length > 2, 'the log covers the drag and the return');
+  for (const { t, z } of held)
+    assert.ok(z[F] >= 1000, `${(t - log[0].t).toFixed(0)} ms into the drag the dragged card sank to ${z[F]}`);
+  for (const { t, z } of back)
+    assert.ok(z[F] > tab, `${(t - upAt).toFixed(0)} ms after letting go the returning card is at ${z[F]}, under the board's cards (${tab})`);
   const S = await g.page.evaluate(k => JSON.parse(localStorage.getItem(k)).S, KEY);
   assert.equal(S.w[S.w.length - 1], F, 'the card went back to the waste');
   assert.deepEqual(g.errors, []);

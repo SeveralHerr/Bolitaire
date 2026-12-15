@@ -271,17 +271,22 @@ function positions(){
   S.t.forEach((t,i)=>{const o=colOffsets(i);let y=G.tab;t.forEach((c,k)=>{P[c]={x:G.col(i),y,z:10+k};y+=S.up[c]?o.du:o.dd})});
   return P;
 }
+let settleT=0;
+function settle(){els.forEach(e=>{if(!e._up)return;e._up=false;if(!e.classList.contains('drag'))e.style.zIndex=e._z})}
 function render(){
-  const P=positions();
+  const P=positions();let lift=false;
   for(let c=0;c<52;c++){
     const e=els[c],p=P[c];if(!p)continue;
     e.classList.toggle('up',!!S.up[c]);
     const moved=e._x!==p.x||e._y!==p.y;
     e._x=p.x;e._y=p.y;e._z=p.z;
     e.style.transform=`translate(${p.x}px,${p.y}px)`;
-    if(moved&&!drag){e.style.zIndex=400+p.z;clearTimeout(e._zt);e._zt=setTimeout(()=>e.style.zIndex=e._z,300)}
-    else if(!e._zt||!moved)e.style.zIndex=p.z;
+    if(moved&&!drag){e._up=true;lift=true}
+    if(!e.classList.contains('drag'))e.style.zIndex=e._up?400+p.z:p.z;
   }
+  // Moving cards sit above the rest and come back down together once all have landed, so a card
+  // never drops under one that is still raised (that showed as a flicker in the Draw 3 fan).
+  if(lift){clearTimeout(settleT);settleT=setTimeout(settle,300)}
   slots.s.style.color=S.s.length?'transparent':'rgba(255,255,255,.35)';
   hud();
 }
@@ -656,7 +661,7 @@ function endDrag(e){
   if(!drag||e.pointerId!==drag.id)return;
   const d=drag;drag=null;
   if(!d.on){tap(d,e);return}
-  d.cards.forEach(c=>els[c].classList.remove('drag'));void board.offsetWidth;
+  d.cards.forEach(c=>{els[c].classList.remove('drag');els[c]._x=null});void board.offsetWidth; // flies back raised
   const c0=d.cards[0],r={x:d.base[0].x+d.dx,y:d.base[0].y+d.dy};
   const ov=(x,y,h)=>Math.max(0,Math.min(r.x+G.cw,x+G.cw)-Math.max(r.x,x))*Math.max(0,Math.min(r.y+G.ch,y+h)-Math.max(r.y,y));
   let best=null,ba=0;
@@ -681,7 +686,7 @@ function tap(d,e){
 }
 function nope(c){const e=els[c];e.classList.remove('shake');void e.offsetWidth;e.classList.add('shake');setTimeout(()=>e.classList.remove('shake'),340);sfx.bad()}
 board.addEventListener('pointerup',endDrag);
-board.addEventListener('pointercancel',e=>{if(drag&&e.pointerId===drag.id){drag.cards.forEach(c=>els[c].classList.remove('drag'));drag=null;render()}});
+board.addEventListener('pointercancel',e=>{if(drag&&e.pointerId===drag.id){drag.cards.forEach(c=>{els[c].classList.remove('drag');els[c]._x=null});drag=null;render()}});
 
 $('stuckUndo').onclick=()=>undo();
 $('stuckNew').onclick=()=>newGame();
