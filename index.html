@@ -79,6 +79,15 @@ h1 span{display:inline-block;animation:wave 2.4s ease-in-out infinite;text-shado
 .hint{font-size:17px;color:#9fb0ae;margin:14px 0 0}
 .verdict{font-size:24px;line-height:1.05;color:#ffd36b;margin:4px 0 6px}
 .verdict[hidden],.hint[hidden]{display:none}
+.vol{display:grid;grid-template-columns:4.4em minmax(0,1fr) 2.2em;align-items:center;gap:10px;margin:6px 0;font-size:25px;text-align:left}
+.vol output{text-align:right;color:#ffd36b}
+input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:34px;margin:0;background:none;cursor:pointer;touch-action:pan-y}
+input[type=range]::-webkit-slider-runnable-track{height:12px;border-radius:6px;background:linear-gradient(var(--c),var(--c)) 0 0/var(--p,0%) 100% no-repeat,rgba(0,0,0,.35);box-shadow:inset 0 2px 0 rgba(0,0,0,.4)}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;width:26px;height:28px;margin-top:-8px;border-radius:7px;border:0;background:var(--paper);box-shadow:0 4px 0 rgba(0,0,0,.5)}
+input[type=range]::-moz-range-track{height:12px;border-radius:6px;background:rgba(0,0,0,.35)}
+input[type=range]::-moz-range-progress{height:12px;border-radius:6px;background:var(--c)}
+input[type=range]::-moz-range-thumb{width:26px;height:28px;border-radius:7px;border:0;background:var(--paper);box-shadow:0 4px 0 rgba(0,0,0,.5)}
+input[type=range]:focus-visible{outline:3px solid #fff;outline-offset:2px;border-radius:8px}
 /* Phone held sideways: the score boxes and buttons move into columns beside the board, so the
    cards get the full height. Only wide, short screens; portrait, 4:3 and desktop keep the rows. */
 @media (min-aspect-ratio:5/3) and (max-height:540px){
@@ -111,7 +120,7 @@ h1 span{display:inline-block;animation:wave 2.4s ease-in-out infinite;text-shado
     <button id="newBtn" style="--c:var(--orange)">New</button>
     <button id="undoBtn" style="--c:var(--blue)">Undo</button>
     <button id="drawBtn" style="--c:var(--green)">Draw 1</button>
-    <button id="musBtn" style="--c:var(--red)">Music on</button>
+    <button id="optBtn" style="--c:var(--red)">Options</button>
   </footer>
 </div>
 <div class="ov" id="title">
@@ -162,6 +171,15 @@ h1 span{display:inline-block;animation:wave 2.4s ease-in-out infinite;text-shado
     <button id="stuckNew" style="--c:var(--orange)">New game</button>
   </div>
 </div>
+<div class="ov" id="optOv" hidden>
+  <div class="panel">
+    <p class="sub" style="font-size:34px;color:#fff;margin:4px 0 8px">Options</p>
+    <label class="vol"><span>Music</span><input type="range" id="musVol" min="0" max="100" step="5" style="--c:var(--red)"><output id="musVal"></output></label>
+    <label class="vol"><span>Sounds</span><input type="range" id="sfxVol" min="0" max="100" step="5" style="--c:var(--blue)"><output id="sfxVal"></output></label>
+    <button id="fsBtn" style="--c:var(--green)" hidden>Full screen</button>
+    <button id="optDone" style="--c:var(--orange)">Done</button>
+  </div>
+</div>
 <div id="crt"></div>
 <script>
 {
@@ -174,7 +192,8 @@ const KEY='klondike-swirl-v1';
 const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 let S=null, hist=[], mult=1, lastF=-1e9, busy=false, G={}, drag=null, autoing=false, lastTap=null;
-let prefs={music:true,draw:3},resumed=false;
+// mv and sv: music and sound effect volume, 0 to 100. music stays in step with mv for older saves.
+let prefs={music:true,draw:3,mv:80,sv:80},resumed=false;
 
 /* ---------- title letters ---------- */
 const wave=(el,txt)=>{el.innerHTML=[...txt].map((ch,i)=>`<span style="animation-delay:${i*.12}s">${ch===" "?"\u00a0":ch}</span>`).join('')};
@@ -213,7 +232,7 @@ function where(c){
 function canF(c,i){const f=S.f[i];if(!f.length)return rank(c)===1;const t=f[f.length-1];return suit(t)===suit(c)&&rank(c)===rank(t)+1}
 function canT(c,i){const t=S.t[i];if(!t.length)return rank(c)===13;const top=t[t.length-1];return S.up[top]&&isRed(top)!==isRed(c)&&rank(c)===rank(top)-1}
 function save(){try{localStorage.setItem(KEY,JSON.stringify({S,prefs}))}catch(e){}}
-function load(){try{const d=JSON.parse(localStorage.getItem(KEY));if(d&&d.S&&d.S.t){S=d.S;S.draw=S.draw||(d.prefs&&d.prefs.draw)||1;if(S.wf==null)S.wf=Math.min(S.w.length,S.draw===3?3:0);if(!S.sc)S.sc=S.f.flat()}if(d&&d.prefs)prefs=Object.assign(prefs,d.prefs)}catch(e){}}
+function load(){try{const d=JSON.parse(localStorage.getItem(KEY));if(d&&d.S&&d.S.t){S=d.S;S.draw=S.draw||(d.prefs&&d.prefs.draw)||1;if(S.wf==null)S.wf=Math.min(S.w.length,S.draw===3?3:0);if(!S.sc)S.sc=S.f.flat()}if(d&&d.prefs){prefs=Object.assign(prefs,d.prefs);if(d.prefs.mv==null)prefs.mv=d.prefs.music===false?0:80}}catch(e){}prefs.music=prefs.mv>0}
 const snap=()=>JSON.stringify({t:S.t,f:S.f,s:S.s,w:S.w,up:S.up,score:S.score,moves:S.moves,wf:S.wf,sc:S.sc});
 
 /* ---------- layout ---------- */
@@ -275,7 +294,6 @@ function hud(){
   $('moves').textContent=S.moves;$('time').textContent=fmt(S.time);
   $('mult').textContent='x'+mult;
   $('drawBtn').textContent='Draw '+S.draw;
-  $('musBtn').textContent=prefs.music?'Music on':'Music off';
   $('undoBtn').style.opacity=hist.length?1:.55;
 }
 function bump(e){e.classList.remove('bump');void e.offsetWidth;e.classList.add('bump')}
@@ -673,14 +691,37 @@ $('newBtn').onclick=()=>{initAudio();if(inPlay())ask('Start a new game?','New ga
 $('yesBtn').onclick=()=>{$('askOv').hidden=true;(askFn||newGame)()};
 $('noBtn').onclick=()=>{$('askOv').hidden=true;sfx.draw()};
 $('askOv').addEventListener('pointerdown',e=>{if(e.target.id==='askOv')$('askOv').hidden=true});
-addEventListener('keydown',e=>{if(e.key==='Escape'){$('askOv').hidden=true;if(!$('stuckOv').hidden){stuckDismissed=true;closeStuck()}}});
+addEventListener('keydown',e=>{if(e.key==='Escape'){$('askOv').hidden=true;$('optOv').hidden=true;if(!$('stuckOv').hidden){stuckDismissed=true;closeStuck()}}});
 $('undoBtn').onclick=()=>{initAudio();undo()};
 $('drawBtn').onclick=()=>{
   initAudio();if(busy)return;const n=S.draw===1?3:1;
   const go=()=>{pickDraw(n);newGame()};
   if(inPlay())ask(`Switch to Draw ${n}?`,'New game',go);else go();
 };
-$('musBtn').onclick=()=>{prefs.music=!prefs.music;initAudio();setMusic();hud();save()};
+/* ---------- options: volume and full screen ---------- */
+const volText=v=>v?String(v):'Off';
+function showVol(){
+  for(const[k,id]of[['mv','mus'],['sv','sfx']]){const r=$(id+'Vol');r.value=prefs[k];r.style.setProperty('--p',prefs[k]+'%');$(id+'Val').textContent=volText(prefs[k])}
+}
+$('optBtn').onclick=()=>{initAudio();sfx.draw();showVol();fsLabel();$('optOv').hidden=false;$('optDone').focus()};
+$('optDone').onclick=()=>{$('optOv').hidden=true;sfx.draw()};
+$('optOv').addEventListener('pointerdown',e=>{if(e.target.id==='optOv')$('optOv').hidden=true});
+$('musVol').addEventListener('input',e=>{prefs.mv=+e.target.value;prefs.music=prefs.mv>0;initAudio();setMusic();showVol()});
+$('sfxVol').addEventListener('input',e=>{prefs.sv=+e.target.value;initAudio();setFx();showVol()});
+$('musVol').addEventListener('change',save);
+$('sfxVol').addEventListener('change',()=>{save();sfx.place()}); // a sample at the new level
+// Full screen from inside the game. Installed on Android the app already opens full screen (see the
+// manifest), and iPhones have no full screen for pages, so the button only shows where it can help.
+const fsEl=()=>document.fullscreenElement||document.webkitFullscreenElement;
+const fsOK=()=>!!(document.fullscreenEnabled||document.webkitFullscreenEnabled)&&!(matchMedia('(display-mode: fullscreen)').matches&&!fsEl());
+function fsLabel(){$('fsBtn').hidden=!fsOK();$('fsBtn').textContent=fsEl()?'Exit full screen':'Full screen'}
+$('fsBtn').onclick=async()=>{
+  sfx.draw();const r=document.documentElement;
+  try{if(fsEl())await(document.exitFullscreen||document.webkitExitFullscreen).call(document);
+    else await(r.requestFullscreen?r.requestFullscreen({navigationUI:'hide'}):r.webkitRequestFullscreen())}catch(_){}
+  $('optOv').hidden=true;
+};
+document.addEventListener('fullscreenchange',fsLabel);document.addEventListener('webkitfullscreenchange',fsLabel);
 $('againBtn').onclick=()=>newGame();
 function pickDraw(n){prefs.draw=n;$('d1').style.setProperty('--c',n===1?'var(--green)':'#4b5d62');$('d3').style.setProperty('--c',n===3?'var(--green)':'#4b5d62');save();if(S)hud();$('playBtn').textContent=resumed&&S&&!S.won?(S.draw===n?'Continue':'New game'):'Play'}
 $('d1').onclick=()=>{initAudio();sfx.draw();pickDraw(1)};
@@ -702,7 +743,7 @@ function initAudio(){
   const comp=C.createDynamicsCompressor();comp.connect(C.destination);
   A.master=C.createGain();A.master.gain.value=.9;A.master.connect(comp);
   A.mus=C.createGain();A.mus.gain.value=0;A.mus.connect(A.master);
-  A.fx=C.createGain();A.fx.gain.value=.6;A.fx.connect(A.master);
+  A.fx=C.createGain();A.fx.connect(A.master);setFx();
   // tape-ish echo
   A.dly=C.createDelay(1);A.dly.delayTime.value=SIX*3;const fb=C.createGain();fb.gain.value=.38;const dl=C.createBiquadFilter();dl.frequency.value=1800;
   A.dly.connect(dl).connect(fb).connect(A.dly);dl.connect(A.mus);
@@ -714,7 +755,10 @@ function initAudio(){
   setInterval(sched,25);
   setMusic();
 }
-function setMusic(){if(!A.ctx)return;A.mus.gain.setTargetAtTime(prefs.music?.5:0,A.ctx.currentTime,.3)}
+// Volume sliders: 80 is the old full level, 100 a little louder. Squared, so each step sounds even.
+const lvl=v=>(v/80)**2;
+function setMusic(){if(!A.ctx)return;A.mus.gain.setTargetAtTime(.5*lvl(prefs.mv),A.ctx.currentTime,.08)}
+function setFx(){if(!A.ctx)return;A.fx.gain.value=.6*lvl(prefs.sv)}
 document.addEventListener('visibilitychange',()=>{if(!A.ctx)return;document.hidden?A.ctx.suspend():A.ctx.resume()});
 function tone(o){
   const C=A.ctx,t=o.t??C.currentTime,osc=C.createOscillator(),g=C.createGain();
@@ -790,7 +834,7 @@ function sched(){
   while(A.next<C.currentTime+.15){play(A.step,A.next);A.next+=SIX*(A.step%2===0?1.1:.9);A.step++}
 }
 function play(step,t){
-  if(!prefs.music)return;
+  if(!prefs.mv)return;
   const s=step%64,bar=s>>4,st=s&15,loop=step>>6,ch=PROG[bar],M=A.mus;
   if(st===0)ch.p.forEach(n=>[-8,8].forEach(det=>tone({t,type:'sawtooth',f:mf(n),det,wob:1,a:.5,hold:SIX*15,dur:SIX*16+.8,v:.035,lp:900,out:M})));
   const bi=BASS.indexOf(st);
@@ -861,7 +905,7 @@ if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostnam
 }
 {
   // Chrome and Edge offer an install prompt; iPhone Safari only installs from its Share menu.
-  const standalone=matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
+  const standalone=matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches||navigator.standalone===true;
   const ios=/iPhone|iPad|iPod/.test(navigator.userAgent)&&!window.MSStream;
   let deferred=null;
   addEventListener('beforeinstallprompt',e=>{e.preventDefault();deferred=e;if(!standalone)$('installBtn').hidden=false});

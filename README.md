@@ -16,6 +16,8 @@ Play at **[severalherr.github.io/Bolitaire](https://severalherr.github.io/Bolita
 
 Drag cards to move them, or double tap a card (double click with a mouse) to send it straight to a foundation pile at the top.
 
+**Options** (bottom right) has volume sliders for the music and the card sounds, saved between visits, and a **Full screen** button when you play in a browser tab.
+
 If you run out of moves, the game tells you whether that deal could have been won (it checks every card, including the face-down ones) and lets you retry the same deal from the start.
 
 To install it as an app, open that link and:
@@ -23,7 +25,7 @@ To install it as an app, open that link and:
 - **Android (Chrome):** tap the menu, then **Install app**.
 - **iPhone (Safari):** tap **Share**, then **Add to Home Screen**.
 
-Once installed it works offline. You can also download the game from the latest release and open it in a browser.
+Once installed it opens full screen on Android and works offline. You can also download the game from the latest release and open it in a browser.
 
 ## Develop
 
