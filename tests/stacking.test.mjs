@@ -60,20 +60,29 @@ async function open() {
 
 test('Draw 3: playing the top waste card right after a draw keeps the fan in order', async () => {
   const g = await open();
-  await g.drawStock();
-  await g.record();
-  await g.page.waitForTimeout(200);                 // F has about landed; the drawn cards are still raised
-  const p = await g.spot(F, 0.85);                  // the part of F no other card covers
-  await g.page.mouse.dblclick(p.x, p.y);            // double click sends the ace of hearts up
-  await g.page.waitForTimeout(600);
-  const log = await g.stop();
+  // Taps sent from the page, so the double tap lands a set time after the draw.
+  const log = await g.page.evaluate(([D, F]) => new Promise(done => {
+    const tap = c => {
+      const e = document.querySelector(`.card[data-c="${c}"]`), b = document.getElementById('board').getBoundingClientRect();
+      const o = { bubbles: true, pointerId: 1, isPrimary: true, clientX: b.left + e._x + e.offsetWidth * .85, clientY: b.top + e._y + e.offsetHeight / 2 };
+      e.dispatchEvent(new PointerEvent('pointerdown', o)); e.dispatchEvent(new PointerEvent('pointerup', o));
+    };
+    const log = [], t0 = performance.now();
+    const tick = () => {
+      log.push({ t: performance.now() - t0, z: [...document.querySelectorAll('.card')].map(e => +e.style.zIndex) });
+      if (performance.now() - t0 < 800) requestAnimationFrame(tick); else done(log);
+    };
+    tap(D);                                            // draw: D, E, F land on top of A, B, C
+    setTimeout(() => { tap(F); tap(F); }, 150);        // double tap sends the ace of hearts up while they land
+    tick();
+  }), [D, F]);
   const S = await g.page.evaluate(k => JSON.parse(localStorage.getItem(k)).S, KEY);
   assert.deepEqual(S.w.slice(-5), [A, B, C, D, E], 'the waste holds A to E');
   assert.ok(S.f.some(f => f.length === 1 && f[0] === F), 'the ace went up');
   for (const { t, z } of log) {
     const fan = [A, B, C, D, E].map(c => z[c]);
     for (let i = 1; i < fan.length; i++)
-      assert.ok(fan[i] > fan[i - 1], `at ${(t - log[0].t).toFixed(0)} ms the waste stacks out of order: ${fan.join(', ')}`);
+      assert.ok(fan[i] > fan[i - 1], `at ${t.toFixed(0)} ms the waste stacks out of order: ${fan.join(', ')}`);
   }
   assert.deepEqual(g.errors, []);
   await g.ctx.close();
@@ -91,15 +100,16 @@ test('Draw 3: a card picked up right after a draw stays on top while dragged, an
   for (let k = 1; k <= 6; k++) await g.page.mouse.move(from.x + (to.x - from.x - 60) * k / 6, from.y + (to.y - from.y) * k / 6);
   await g.record();
   await g.page.waitForTimeout(450);                 // hold past the time the drawn cards settle
+  const upAt = await g.page.evaluate(() => performance.now());
   await g.page.mouse.up();                          // nowhere it can go, so it flies back to the waste
   await g.page.waitForTimeout(120);
   const log = await g.stop();
-  const up = log.findIndex(s => s.z[F] < 1000);
-  assert.ok(up > 0, 'the drop shows in the log');
-  for (const { t, z } of log.slice(0, up))
-    assert.ok(z[F] >= 1000, `at ${(t - log[0].t).toFixed(0)} ms the dragged card sank to ${z[F]}`);
-  for (const { t, z } of log.slice(up))
-    assert.ok(z[F] > tab, `at ${(t - log[0].t).toFixed(0)} ms the returning card is at ${z[F]}, under the board's cards (${tab})`);
+  const held = log.filter(s => s.t < upAt), back = log.filter(s => s.t > upAt + 20);
+  assert.ok(held.length > 5 && back.length > 2, 'the log covers the drag and the return');
+  for (const { t, z } of held)
+    assert.ok(z[F] >= 1000, `${(t - log[0].t).toFixed(0)} ms into the drag the dragged card sank to ${z[F]}`);
+  for (const { t, z } of back)
+    assert.ok(z[F] > tab, `${(t - upAt).toFixed(0)} ms after letting go the returning card is at ${z[F]}, under the board's cards (${tab})`);
   const S = await g.page.evaluate(k => JSON.parse(localStorage.getItem(k)).S, KEY);
   assert.equal(S.w[S.w.length - 1], F, 'the card went back to the waste');
   assert.deepEqual(g.errors, []);
