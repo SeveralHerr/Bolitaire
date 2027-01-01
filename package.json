@@ -11,7 +11,7 @@
     "icons": "node scripts/icons.mjs"
   },
   "devDependencies": {
-    "playwright": "1.66.0"
+    "playwright": "1.66.1"
   },
   "engines": {
     "node": ">=20"
